@@ -1,4 +1,4 @@
-package movie.ticketing.system;
+/*package movie.ticketing.system;
 
 import javax.swing.*;
 import java.awt.*;
@@ -79,7 +79,10 @@ public class MovieTicketingSystem extends JFrame implements ActionListener {
     @Override
     public void actionPerformed(ActionEvent e) {
         if (e.getSource() == logInBttn) {
-            JOptionPane.showMessageDialog(this, "Styled Log In button clicked!");
+            // Open LogIn class when Log In button is pressed
+            new LogIn();
+            // Optionally close the current frame if desired
+            // this.dispose();
         }
     }
 
@@ -87,3 +90,4 @@ public class MovieTicketingSystem extends JFrame implements ActionListener {
         new MovieTicketingSystem();
     }
 }
+*/
