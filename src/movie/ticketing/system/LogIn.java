@@ -15,6 +15,7 @@ public class LogIn extends JFrame implements ActionListener {
         setTitle("Log In");
 
         getContentPane().setBackground(Color.WHITE);
+        //setSize(1000, 700);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLayout(null);
 
@@ -33,7 +34,13 @@ public class LogIn extends JFrame implements ActionListener {
         password = new JPasswordField();
         password.setBounds(150, 70, 150, 30);
         add(password);
-
+        
+        JLabel noAcc = new JLabel ("No Account yet? Sign Up now!!");
+        noAcc.setBounds(100, 170, 1500, 40);
+        noAcc.setFont(new Font("Raleway", Font.ITALIC, 10));
+        noAcc.setForeground(Color.GRAY);
+        add (noAcc);
+        
         login = new JButton("Log In");
         login.setBounds(40, 150, 120, 30);
         login.setBackground(Color.BLACK);
@@ -48,7 +55,7 @@ public class LogIn extends JFrame implements ActionListener {
         signup.addActionListener(this);
         add(signup);
 
-        setBounds(500, 200, 400, 250);
+        setBounds(500, 200, 470, 300);
         setVisible(true);
     }
 
@@ -78,8 +85,14 @@ public class LogIn extends JFrame implements ActionListener {
                     dispose();              // Close login window
                     new Dashboard();        // Open Dashboard
                 } else {
-                    JOptionPane.showMessageDialog(null, "Incorrect username or password");
+                    JOptionPane.showMessageDialog(
+                    null,
+                    "Log In error! Incorrect username or password. Kindly check again!",
+                    "Login Failed",
+                    JOptionPane.ERROR_MESSAGE
+                    );
                 }
+
 
             } catch (Exception e) {
                 e.printStackTrace();
