@@ -12,6 +12,7 @@ public class Dashboard extends JFrame implements ActionListener {
 
     Dashboard() {
         setTitle("Uptown Mall Cinema");
+        setIconImage(Toolkit.getDefaultToolkit().getImage(getClass().getResource("/movie/ticketing/system/icons/logo_bnw.jpg")));
         setSize(1370, 735);
         setLocation(-2, 0);
         setLayout(null);

@@ -12,7 +12,7 @@ public class SignUp extends JFrame implements ActionListener {
     private JButton signUpButton, backButton, refreshButton;
 
     // Database details
-    private static final String DB_URL = "jdbc:mysql://localhost:3307/movieticketingsystem"; // change to your DB name
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/movieticketingsystem"; // change to your DB name
     private static final String DB_USER = "root"; // update if needed
     private static final String DB_PASSWORD = ""; // update if needed
 

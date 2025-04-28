@@ -13,7 +13,7 @@ package movie.ticketing.system;
              Class.forName("com.mysql.cj.jdbc.Driver");
  
              // Establish the connection (replace with your DB details)
-             conn = DriverManager.getConnection("jdbc:mysql://localhost:3307/movieticketingsystem", "root", "password");
+             conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
  
              // Create statement object for executing queries
              s = conn.createStatement();
