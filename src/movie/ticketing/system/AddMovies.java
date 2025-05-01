@@ -10,20 +10,30 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import javax.swing.event.ChangeListener;
 import com.toedter.calendar.JDateChooser;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.util.ArrayList;
+import java.util.List;
+import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 
 
 public class AddMovies extends JFrame {
-    private JTextField movieTitle;
-    private JTextArea movieDescription;
+    private JTextField movieTitle, movieDuration, cinemaRoomField, txtDescription, txtRating, txtGenre, txtDuration;
+    private JTextArea movieDescription, schedulesArea, selectedGenresArea;
     private JComboBox<String> ageRestriction, cinemaRooms;
     private JComboBox<String> cinemaRoomComboBox;
     private JTabbedPane tabbedPane;
     private JLabel posterPreview;
     private File selectedPosterFile;
     private List<String> schedules = new ArrayList<>();
+    private List<Movie> movies = new ArrayList<>();
+    private JTextField txtTitle;
 
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/movieticketingsystem"; // change to your DB name
+    private static final String DB_USER = "root"; // update if needed
+    private static final String DB_PASSWORD = "";
 
     AddMovies() {
         setTitle("Uptown Tempur Cinema - Manage Movies");
@@ -65,6 +75,44 @@ public class AddMovies extends JFrame {
 
         setVisible(true);
     }
+    
+    private void btnAddMovieActionPerformed(java.awt.event.ActionEvent evt) {
+        // This is where we call the method
+        addMovieToDatabase();
+    }
+
+    // 👇 INSERT THE METHOD RIGHT HERE 👇
+    private void addMovieToDatabase() {
+        String title = txtTitle.getText();
+        String description = txtDescription.getText();
+        String rating = txtRating.getText();
+        String genre = txtGenre.getText();
+        String duration = txtDuration.getText();
+
+        String query = "INSERT INTO movies (title, description, age_rating, genre, duration) VALUES (?, ?, ?, ?, ?)";
+
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
+             PreparedStatement pstmt = conn.prepareStatement(query)) {
+
+            pstmt.setString(1, title);
+            pstmt.setString(2, description);
+            pstmt.setString(3, rating);
+            pstmt.setString(4, genre);
+            pstmt.setString(5, duration);
+
+            int rows = pstmt.executeUpdate();
+            if (rows > 0) {
+                JOptionPane.showMessageDialog(null, "Movie added successfully!");
+            } else {
+                JOptionPane.showMessageDialog(null, "Failed to add movie.");
+            }
+
+        } catch (SQLException ex) {
+            ex.printStackTrace();
+            JOptionPane.showMessageDialog(null, "Database error: " + ex.getMessage());
+        }
+    }
+
 
     private JPanel createAddMoviePanel() {
         JPanel panel = new JPanel();
@@ -232,20 +280,54 @@ public class AddMovies extends JFrame {
 
         // Upload button action
         uploadPosterButton.addActionListener(e -> {
-            JFileChooser fileChooser = new JFileChooser();
-            fileChooser.setDialogTitle("Choose a Poster Image");
-            fileChooser.setAcceptAllFileFilterUsed(false);
-            fileChooser.addChoosableFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Image Files", "jpg", "jpeg", "png"));
+        JFileChooser fileChooser = new JFileChooser();
+        fileChooser.setDialogTitle("Choose a Poster Image");
+        fileChooser.setAcceptAllFileFilterUsed(false);
+        fileChooser.addChoosableFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Image Files", "jpg", "jpeg", "png"));
 
-            int option = fileChooser.showOpenDialog(this);
-            if (option == JFileChooser.APPROVE_OPTION) {
-                selectedPosterFile = fileChooser.getSelectedFile();
-                ImageIcon imageIcon = new ImageIcon(selectedPosterFile.getAbsolutePath());
-                Image img = imageIcon.getImage().getScaledInstance(posterPreview.getWidth(), posterPreview.getHeight(), Image.SCALE_SMOOTH);
-                posterPreview.setIcon(new ImageIcon(img));
+        int option = fileChooser.showOpenDialog(this);
+        if (option == JFileChooser.APPROVE_OPTION) {
+            selectedPosterFile = fileChooser.getSelectedFile();
+
+            // ✅ Create the ImageIcon from the file
+            ImageIcon imageIcon = new ImageIcon(selectedPosterFile.getAbsolutePath());
+
+            // ✅ Resize and set the image
+            Image img = imageIcon.getImage().getScaledInstance(
+                posterPreview.getWidth(),
+                posterPreview.getHeight(),
+                Image.SCALE_SMOOTH
+            );
+            posterPreview.setIcon(new ImageIcon(img));
+        }
+    });
+
+        JLabel duration = new JLabel("Movie Duration: ");
+        duration.setBounds(100, 450, 200, 30);
+        duration.setFont(new Font("Poppins", Font.BOLD, 18));
+        panel.add(duration);
+
+        movieDuration = new JTextField("Enter Duration (eg: 1h 40mins)");
+        movieDuration.setBounds(100, 490, 300, 35);
+        movieDuration.setFont(new Font("Poppins", Font.PLAIN, 16));
+        movieDuration.setForeground(Color.GRAY);
+        panel.add(movieDuration);
+
+        movieDuration.addFocusListener(new FocusAdapter() {
+            public void focusGained(FocusEvent e) {
+                if (movieDuration.getText().equals("Enter Duration (eg: 1h 40mins)")) {
+                    movieDuration.setText("");
+                    movieDuration.setForeground(Color.BLACK);
+                }
+            }
+
+            public void focusLost(FocusEvent e) {
+                if (movieDuration.getText().isEmpty()) {
+                    movieDuration.setText("Enter Duration (eg: 1h 40mins)");
+                    movieDuration.setForeground(Color.GRAY);
+                }
             }
         });
-
 
         // Select Schedule Label
         JLabel selectScheduleLabel = new JLabel("Select Schedule:");
@@ -255,19 +337,19 @@ public class AddMovies extends JFrame {
 
         // Add Schedule Button (+)
         JButton addScheduleButton = new JButton("+");
-        addScheduleButton.setBounds(1200, 30, 50, 30);
-        addScheduleButton.setBackground(new Color(34, 139, 34)); // Dark Green
+        addScheduleButton.setBounds(1200, 30, 40, 30);
+        addScheduleButton.setBackground(Color.BLACK);
         addScheduleButton.setForeground(Color.WHITE);
-        addScheduleButton.setFont(new Font("Poppins", Font.BOLD, 18));
+        addScheduleButton.setFont(new Font("Poppins", Font.BOLD, 9));
         addScheduleButton.setFocusPainted(false);
         panel.add(addScheduleButton);
 
         // Edit Schedule Button
         JButton editScheduleButton = new JButton("Edit");
-        editScheduleButton.setBounds(1250, 30, 100, 30);
-        editScheduleButton.setBackground(new Color(34, 139, 34)); // Dark Green
+        editScheduleButton.setBounds(1250, 30, 60, 30);
+        editScheduleButton.setBackground(Color.BLACK); // Dark Green
         editScheduleButton.setForeground(Color.WHITE);
-        editScheduleButton.setFont(new Font("Poppins", Font.BOLD, 18));
+        editScheduleButton.setFont(new Font("Poppins", Font.BOLD, 9));
         editScheduleButton.setFocusPainted(false);
         panel.add(editScheduleButton);
 
@@ -310,29 +392,159 @@ public class AddMovies extends JFrame {
 
         JButton addButton = new JButton("Add Movie");
         addButton.setBounds(1000, 400, 200, 40);
-        addButton.setBackground(new Color(70, 130, 180));
+        addButton.setBackground(Color.BLACK);
         addButton.setForeground(Color.WHITE);
         addButton.setFont(new Font("Poppins", Font.BOLD, 18));
         addButton.setFocusPainted(false);
         panel.add(addButton);
         
+        JButton backButton = new JButton ("Back");
+        backButton.setBounds(1000, 350, 200, 40);
+        backButton.setBackground(Color.BLACK);
+        backButton.setForeground(Color.WHITE);
+        backButton.setFont(new Font("Poppins", Font.BOLD, 18 ));
+        backButton.setFocusPainted(false);
+        panel.add(backButton);
         
 
         return panel;
     }
 
-    private JPanel createUpdateMoviePanel() {
-        JPanel panel = new JPanel();
-        panel.setLayout(null);
-        panel.setBackground(new Color(245, 245, 245));
-        
-        JLabel label = new JLabel("Update Movie Section (Coming Soon)");
-        label.setFont(new Font("Poppins", Font.BOLD, 22));
-        label.setBounds(500, 250, 500, 50);
-        panel.add(label);
+        private JPanel createUpdateMoviePanel() {
+            JPanel panel = new JPanel();
+            panel.setLayout(new BorderLayout());
+            panel.setBackground(new Color(245, 245, 245));
 
-        return panel;
-    }
+            // Create a panel to hold movie posters
+            JPanel postersPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 20));
+            postersPanel.setBackground(new Color(245, 245, 245));
+            JScrollPane scrollPane = new JScrollPane(postersPanel);
+            scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+
+            // Add Movie Button
+            JButton addButton = new JButton("Anong Movie");
+            addButton.setBackground(Color.BLACK);
+            addButton.setForeground(Color.WHITE);
+            addButton.setFont(new Font("Poppins", Font.BOLD, 18));
+            addButton.setFocusPainted(false);
+
+            // Add action listener here
+            addButton.addActionListener(e -> {
+            String title = movieTitle.getText();
+            String description = movieDescription.getText();
+            String ageRating = (String) ageRestriction.getSelectedItem();
+            String genres = selectedGenresArea.getText(); // 👈 gets selected genres from checkboxes
+            String duration = movieDuration.getText();     // 👈 must exist
+            String schedules = schedulesArea.getText();   // 👈 must exist
+            String cinemaRoom = cinemaRoomField.getText(); // 👈 must exist
+
+            ImageIcon poster = null;
+            String posterPath = "";
+
+            if (selectedPosterFile != null) {
+                posterPath = selectedPosterFile.getAbsolutePath();
+                poster = new ImageIcon(posterPath);
+            } else {
+                posterPath = "/movie/ticketing/system/icons/default_poster.jpg";
+                poster = new ImageIcon(getClass().getResource(posterPath));
+            }
+
+            Movie newMovie = new Movie(title, description, ageRating, genres, duration, schedules, cinemaRoom, poster, posterPath);
+            movies.add(newMovie);
+
+            // Clear fields after adding
+            movieTitle.setText("Enter Title");
+            movieDescription.setText("Enter Description");
+            movieDuration.setText("Enter Duration");
+            schedulesArea.setText("Enter Schedule(s)");
+            cinemaRoomField.setText("Enter Cinema Room");
+            selectedGenresArea.setText(""); // clear selected genres
+
+            JOptionPane.showMessageDialog(this, "Movie added successfully!", "Success", JOptionPane.INFORMATION_MESSAGE);
+        });
+
+
+            // Refresh Button
+            JButton refreshButton = new JButton("Refresh Movies");
+            refreshButton.setBackground(Color.BLACK);
+            refreshButton.setForeground(Color.WHITE);
+            refreshButton.setFont(new Font("Poppins", Font.BOLD, 18));
+            refreshButton.setFocusPainted(false);
+            refreshButton.addActionListener(e -> loadMovies(postersPanel));
+
+            // Add buttons at top
+            JPanel topPanel = new JPanel();
+            topPanel.setLayout(new FlowLayout(FlowLayout.RIGHT));
+            topPanel.setBackground(new Color(245, 245, 245));
+            topPanel.add(refreshButton);
+            topPanel.add(addButton);
+
+            panel.add(topPanel, BorderLayout.NORTH);
+            panel.add(scrollPane, BorderLayout.CENTER);
+
+            loadMovies(postersPanel);
+
+            return panel;
+        }
+
+
+        private void loadMovies(JPanel postersPanel) {
+            postersPanel.removeAll();
+
+            if (movies.isEmpty()) {
+                JLabel noMoviesLabel = new JLabel("No movies available. Add movies first.");
+                noMoviesLabel.setFont(new Font("Poppins", Font.PLAIN, 18));
+                postersPanel.add(noMoviesLabel);
+            } else {
+                for (Movie movie : movies) {
+                    JLabel posterLabel = new JLabel();
+                    posterLabel.setIcon(new ImageIcon(movie.getPoster().getImage().getScaledInstance(200, 300, Image.SCALE_SMOOTH)));
+                    posterLabel.setBorder(BorderFactory.createLineBorder(Color.BLACK, 1));
+                    posterLabel.setToolTipText(movie.getTitle());
+
+                    // Make poster clickable
+                    posterLabel.addMouseListener(new MouseAdapter() {
+                        @Override
+                        public void mouseClicked(MouseEvent e) {
+                            showMovieDetails(movie);
+                        }
+                    });
+
+                    postersPanel.add(posterLabel);
+                }
+            }
+
+            postersPanel.revalidate();
+            postersPanel.repaint();
+        }
+
+        private void showMovieDetails(Movie movie) {
+            // Create a dialog to show movie details
+            JDialog detailsDialog = new JDialog(this, "Update Movie", true);
+            detailsDialog.setSize(1000, 700);
+            detailsDialog.setLocationRelativeTo(this);
+
+            // Create a panel similar to the Add Movie panel but with the movie's data
+            JPanel panel = new JPanel();
+            panel.setLayout(null);
+            panel.setBackground(Color.WHITE);
+
+            // Add all the same fields as the Add Movie panel but pre-filled with movie data
+            JTextField titleField = new JTextField(movie.getTitle());
+            // Add all other fields similarly...
+
+            // Add an "Update Movie" button instead of "Add Movie"
+            JButton updateButton = new JButton("Update Movie");
+            updateButton.addActionListener(e -> {
+                // Update the movie with new data
+                // Then close the dialog
+                detailsDialog.dispose();
+            });
+
+            detailsDialog.add(panel);
+            detailsDialog.setVisible(true);
+        }
 
         private void showScheduleDialog(JTextArea schedulesArea) {
             // Create the dialog
@@ -397,67 +609,80 @@ public class AddMovies extends JFrame {
         }
     // Place this method in the AddMovies class
         private void showEditScheduleDialog(JTextArea schedulesArea) {
-            // Get the selected schedule from the text area
-            String selectedSchedule = schedulesArea.getSelectedText();
-            if (selectedSchedule == null || selectedSchedule.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Please select a schedule to edit.", "Error", JOptionPane.ERROR_MESSAGE);
-                return;
-            }
+    // Get the selected schedule from the text area
+    String selectedText = schedulesArea.getText();
+    int selectionStart = schedulesArea.getSelectionStart();
+    int selectionEnd = schedulesArea.getSelectionEnd();
+    
+    if (selectionStart == selectionEnd) {
+        JOptionPane.showMessageDialog(this, "Please select a schedule to edit.", "Error", JOptionPane.ERROR_MESSAGE);
+        return;
+    }
+    
+    String selectedSchedule = selectedText.substring(selectionStart, selectionEnd);
 
-            // Create the dialog
-            JDialog editScheduleDialog = new JDialog(this, "Edit Schedule", true);
-            editScheduleDialog.setSize(400, 300);
-            editScheduleDialog.setLocationRelativeTo(this);
-            editScheduleDialog.setLayout(null);
+    // Create the dialog
+    JDialog editScheduleDialog = new JDialog(this, "Edit Schedule", true);
+    editScheduleDialog.setSize(400, 350); // Increased height to accommodate the remove button
+    editScheduleDialog.setLocationRelativeTo(this);
+    editScheduleDialog.setLayout(null);
 
-            // Date chooser
-            JDateChooser dateChooser = new JDateChooser();
-            dateChooser.setDateFormatString("MM/dd/yyyy");
-            dateChooser.setBounds(50, 50, 300, 30);
-            editScheduleDialog.add(dateChooser);
+    // Date chooser
+    JDateChooser dateChooser = new JDateChooser();
+    dateChooser.setDateFormatString("MM/dd/yyyy");
+    dateChooser.setBounds(50, 50, 300, 30);
+    editScheduleDialog.add(dateChooser);
 
-            // Time label
-            JLabel timeLabel = new JLabel("Select Time:");
-            timeLabel.setBounds(50, 100, 100, 30);
-            editScheduleDialog.add(timeLabel);
+    // Time label
+    JLabel timeLabel = new JLabel("Select Time:");
+    timeLabel.setBounds(50, 100, 100, 30);
+    editScheduleDialog.add(timeLabel);
 
-            // Time picker (12-hour format)
-            JComboBox<String> timePicker = new JComboBox<>();
-            for (int i = 1; i <= 12; i++) {
-                timePicker.addItem(i + ":00 AM");
-                timePicker.addItem(i + ":30 AM");
-                timePicker.addItem(i + ":00 PM");
-                timePicker.addItem(i + ":30 PM");
-            }
-            timePicker.setBounds(150, 100, 200, 30);
-            editScheduleDialog.add(timePicker);
+    // Time picker (12-hour format)
+    JComboBox<String> timePicker = new JComboBox<>();
+    for (int i = 1; i <= 12; i++) {
+        timePicker.addItem(i + ":00 AM");
+        timePicker.addItem(i + ":30 AM");
+        timePicker.addItem(i + ":00 PM");
+        timePicker.addItem(i + ":30 PM");
+    }
+    timePicker.setBounds(150, 100, 200, 30);
+    editScheduleDialog.add(timePicker);
 
-            // Parse the selected schedule to get the date and time
-            String[] parts = selectedSchedule.split(" \\| ");
-            if (parts.length == 2) {
-                String datePart = parts[0].replace("Date: ", "").trim();
-                String timePart = parts[1].replace("Time: ", "").trim();
+    // Parse the selected schedule to get the date and time
+    String[] parts = selectedSchedule.split(" \\| ");
+    if (parts.length == 2) {
+        String datePart = parts[0].replace("Date: ", "").trim();
+        String timePart = parts[1].replace("Time: ", "").trim();
 
-                // Set the date and time in the dialog
-                try {
-                    Date date = new SimpleDateFormat("MM/dd/yyyy").parse(datePart);
-                    dateChooser.setDate(date);
-                    timePicker.setSelectedItem(timePart);
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }
+        // Set the date and time in the dialog
+        try {
+            Date date = new SimpleDateFormat("MM/dd/yyyy").parse(datePart);
+            dateChooser.setDate(date);
+            timePicker.setSelectedItem(timePart);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
 
-            // Submit button
-            JButton submitButton = new JButton("Update Schedule");
-            submitButton.setBounds(150, 150, 150, 40);
-            submitButton.setBackground(new Color(34, 139, 34)); // Dark Green
-            submitButton.setForeground(Color.WHITE);
-            submitButton.setFont(new Font("Poppins", Font.BOLD, 16));
-            editScheduleDialog.add(submitButton);
+    // Update Schedule button
+        JButton updateButton = new JButton("Update Schedule");
+        updateButton.setBounds(50, 150, 150, 40);
+        updateButton.setBackground(new Color(34, 139, 34)); // Dark Green
+        updateButton.setForeground(Color.WHITE);
+        updateButton.setFont(new Font("Poppins", Font.BOLD, 16));
+        editScheduleDialog.add(updateButton);
 
-            // Action listener for submit button
-            submitButton.addActionListener(e -> {
+        // Remove Schedule button
+        JButton removeButton = new JButton("Remove");
+        removeButton.setBounds(220, 150, 130, 40);
+        removeButton.setBackground(new Color(220, 53, 34)); // Red color
+        removeButton.setForeground(Color.WHITE);
+        removeButton.setFont(new Font("Poppins", Font.BOLD, 16));
+        editScheduleDialog.add(removeButton);
+
+    // Action listener for update button
+            updateButton.addActionListener(e -> {
                 // Get selected date and time
                 Date selectedDate = dateChooser.getDate();
                 String selectedTime = (String) timePicker.getSelectedItem();
@@ -468,17 +693,21 @@ public class AddMovies extends JFrame {
                     String formattedDate = sdf.format(selectedDate);
 
                     // Update the schedulesArea with the new schedule
-                    String updatedSchedule = "Date: " + formattedDate + " | Time: " + selectedTime;
-                    int index = schedulesArea.getText().indexOf(selectedSchedule);
-                    if (index != -1) {
-                        schedulesArea.replaceRange(updatedSchedule, index, index + selectedSchedule.length());
-                    }
+                    String updatedSchedule = "Date: " + formattedDate + " | Time: " + selectedTime + "\n";
+                    schedulesArea.replaceRange(updatedSchedule, selectionStart, selectionEnd);
 
                     // Close the dialog
                     editScheduleDialog.dispose();
                 } else {
                     JOptionPane.showMessageDialog(editScheduleDialog, "Please select both date and time.", "Error", JOptionPane.ERROR_MESSAGE);
                 }
+            });
+
+            // Action listener for remove button
+            removeButton.addActionListener(e -> {
+                // Remove the selected schedule
+                schedulesArea.replaceRange("", selectionStart, selectionEnd);
+                editScheduleDialog.dispose();
             });
 
             // Display the dialog
