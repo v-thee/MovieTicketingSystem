@@ -10,6 +10,8 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import javax.swing.event.ChangeListener;
 import com.toedter.calendar.JDateChooser;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -17,13 +19,22 @@ import java.util.List;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import javax.swing.JFileChooser;
+import java.io.FileInputStream;
+
 
 
 public class AddMovies extends JFrame {
     private JTextField movieTitle, movieDuration, cinemaRoomField, txtDescription, txtRating, txtGenre, txtDuration;
     private JTextArea movieDescription, schedulesArea, selectedGenresArea;
-    private JComboBox<String> ageRestriction, cinemaRooms;
-    private JComboBox<String> cinemaRoomComboBox;
+    private JComboBox<String> ageRestriction, cinemaRoomComboBox;
     private JTabbedPane tabbedPane;
     private JLabel posterPreview;
     private File selectedPosterFile;
@@ -35,6 +46,16 @@ public class AddMovies extends JFrame {
     private static final String DB_USER = "root"; // update if needed
     private static final String DB_PASSWORD = "";
 
+    static {
+        try {
+            Class.forName("com.mysql.cj.jdbc.Driver");
+            System.out.println("MySQL JDBC Driver loaded successfully");
+        } catch (ClassNotFoundException e) {
+            System.err.println("Error loading MySQL JDBC driver: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+        
     AddMovies() {
         setTitle("Uptown Tempur Cinema - Manage Movies");
         setIconImage(Toolkit.getDefaultToolkit().getImage(getClass().getResource("/movie/ticketing/system/icons/logo_bnw.jpg")));
@@ -83,43 +104,159 @@ public class AddMovies extends JFrame {
 
     // 👇 INSERT THE METHOD RIGHT HERE 👇
     private void addMovieToDatabase() {
-        String title = txtTitle.getText();
-        String description = txtDescription.getText();
-        String rating = txtRating.getText();
-        String genre = txtGenre.getText();
-        String duration = txtDuration.getText();
+    // Get values from the actual form fields
+    String title = movieTitle.getText();
+    String description = movieDescription.getText();
+    String rating = (String) ageRestriction.getSelectedItem();
+    String genre = selectedGenresArea.getText();
+    String duration = movieDuration.getText();
+    String selectedRoom = (String) cinemaRoomComboBox.getSelectedItem();
+    String cinemaRoom = parseCinemaRoom(selectedRoom);
+    String schedules = schedulesArea.getText();
+    File posterFile = selectedPosterFile;
+    
+    // First check if any required fields are empty
+    // First check if any required fields are empty
+    if (title.isEmpty() || title.equals("Enter Title") || 
+        description.isEmpty() || description.equals("Enter Description") ||
+        duration.isEmpty() || duration.equals("Enter Duration (eg: 1h 40mins)")) {
+        JOptionPane.showMessageDialog(this, "Please fill in all required fields!", "Error", JOptionPane.ERROR_MESSAGE);
+        return;
+    }
+    
+    System.out.println("Attempting to save movie: " + title);
+    
+    
+    try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "")) { 
+    int movieId = -1;
 
-        String query = "INSERT INTO movies (title, description, age_rating, genre, duration) VALUES (?, ?, ?, ?, ?)";
+    if (selectedPosterFile != null) {
+        String query = "INSERT INTO movies (title, description, age_rating, genre, duration, cinema_room, poster) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
-             PreparedStatement pstmt = conn.prepareStatement(query)) {
-
+        try (
+            FileInputStream fis = new FileInputStream(selectedPosterFile);
+            PreparedStatement pstmt = conn.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)
+        ) {
             pstmt.setString(1, title);
             pstmt.setString(2, description);
             pstmt.setString(3, rating);
             pstmt.setString(4, genre);
             pstmt.setString(5, duration);
+            pstmt.setString(6, cinemaRoom);
+            pstmt.setBinaryStream(7, fis, (int) selectedPosterFile.length());
 
-            int rows = pstmt.executeUpdate();
-            if (rows > 0) {
-                JOptionPane.showMessageDialog(null, "Movie added successfully!");
-            } else {
-                JOptionPane.showMessageDialog(null, "Failed to add movie.");
+            int affectedRows = pstmt.executeUpdate();
+            if (affectedRows > 0) {
+                ResultSet rs = pstmt.getGeneratedKeys();
+                if (rs.next()) {
+                    movieId = rs.getInt(1);
+                }
             }
+        }
+    } else {
+        String query = "INSERT INTO movies (title, description, age_rating, genre, duration, cinema_room) VALUES (?, ?, ?, ?, ?, ?)";
 
-        } catch (SQLException ex) {
-            ex.printStackTrace();
-            JOptionPane.showMessageDialog(null, "Database error: " + ex.getMessage());
+        try (
+            PreparedStatement pstmt = conn.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)
+        ) {
+            pstmt.setString(1, title);
+            pstmt.setString(2, description);
+            pstmt.setString(3, rating);
+            pstmt.setString(4, genre);
+            pstmt.setString(5, duration);
+            pstmt.setString(6, cinemaRoom);
+
+            int affectedRows = pstmt.executeUpdate();
+            if (affectedRows > 0) {
+                ResultSet rs = pstmt.getGeneratedKeys();
+                if (rs.next()) {
+                    movieId = rs.getInt(1);
+                }
+            }
         }
     }
 
+    // 🎯 Now insert schedules if we got the movie ID
+    if (movieId != -1 && schedules != null && !schedules.isEmpty()) {
+        String[] scheduleArray = schedules.split(",");  // example: "10:00, 13:00"
+        String scheduleInsert = "INSERT INTO schedules (movie_id, room_id, showtime) VALUES (?, ?, ?)";
+
+        try (PreparedStatement schedStmt = conn.prepareStatement(scheduleInsert)) {
+            for (String schedule : scheduleArray) {
+                schedStmt.setInt(1, movieId);
+                schedStmt.setString(2, cinemaRoom); // assuming this maps to room_id
+                schedStmt.setString(3, schedule.trim());
+                schedStmt.executeUpdate();
+            }
+        }
+    }
+
+} catch (SQLException | IOException ex) {
+    ex.printStackTrace();
+    JOptionPane.showMessageDialog(this, "Error: " + ex.getMessage(), "Database Error", JOptionPane.ERROR_MESSAGE);
+}
+    }
+
+// Helper method to execute the insert and handle success/failure
+private void executeMovieInsert(PreparedStatement pstmt) throws SQLException {
+    int rows = pstmt.executeUpdate();
+    if (rows > 0) {
+        JOptionPane.showMessageDialog(this, "Movie added successfully to database!", "Success", JOptionPane.INFORMATION_MESSAGE);
+        
+        // Create and add movie to the local list as well
+        ImageIcon poster = null;
+        String posterPath = "";
+        if (selectedPosterFile != null) {
+            posterPath = selectedPosterFile.getAbsolutePath();
+            poster = new ImageIcon(posterPath);
+        } else {
+            posterPath = "/movie/ticketing/system/icons/default_poster.jpg";
+            poster = new ImageIcon(getClass().getResource(posterPath));
+        }
+        Movie newMovie = new Movie(movieTitle.getText(), movieDescription.getText(), 
+                                   (String) ageRestriction.getSelectedItem(), 
+                                   selectedGenresArea.getText(), movieDuration.getText(), 
+                                   schedulesArea.getText(), 
+                                   parseCinemaRoom((String) cinemaRoomComboBox.getSelectedItem()), 
+                                   poster, posterPath);
+        movies.add(newMovie);
+        
+        // Clear form after successful save
+        clearMovieForm();
+    } else {
+        JOptionPane.showMessageDialog(this, "Failed to add movie to database.", "Error", JOptionPane.ERROR_MESSAGE);
+    }
+}
+
+        private void clearMovieForm() {
+        movieTitle.setText("Enter Title");
+        movieTitle.setForeground(Color.GRAY);
+        movieDescription.setText("Enter Description");
+        movieDescription.setForeground(Color.GRAY);
+        movieDuration.setText("Enter Duration (eg: 1h 40mins)");
+        movieDuration.setForeground(Color.GRAY);
+        selectedGenresArea.setText("");
+        schedulesArea.setText("");
+        posterPreview.setIcon(null);
+        selectedPosterFile = null;
+    }
+    
+    private boolean testDatabaseConnection() {
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+            System.out.println("Database connection test successful");
+            return true;
+        } catch (SQLException e) {
+            System.err.println("Database connection test failed: " + e.getMessage());
+            e.printStackTrace();
+            return false;
+        }
+    }
 
     private JPanel createAddMoviePanel() {
         JPanel panel = new JPanel();
         panel.setLayout(null);
         panel.setBackground(Color.WHITE);
         panel.setPreferredSize(new Dimension(1400, 600));
-
 
         JLabel name = new JLabel("Movie Title:");
         name.setBounds(400, 30, 200, 30);
@@ -206,7 +343,7 @@ public class AddMovies extends JFrame {
         panel.add(genreLabel);
 
         // Box to show selected genres
-        JTextArea selectedGenresArea = new JTextArea();
+        selectedGenresArea = new JTextArea();
         selectedGenresArea.setEditable(false);
         selectedGenresArea.setFont(new Font("Poppins", Font.PLAIN, 14));
         selectedGenresArea.setLineWrap(true);
@@ -284,6 +421,12 @@ public class AddMovies extends JFrame {
         fileChooser.setDialogTitle("Choose a Poster Image");
         fileChooser.setAcceptAllFileFilterUsed(false);
         fileChooser.addChoosableFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Image Files", "jpg", "jpeg", "png"));
+        int result = fileChooser.showOpenDialog(null);
+        File selectedFile = null;
+
+        if (result == JFileChooser.APPROVE_OPTION) {
+            selectedFile = fileChooser.getSelectedFile();
+        }
 
         int option = fileChooser.showOpenDialog(this);
         if (option == JFileChooser.APPROVE_OPTION) {
@@ -299,6 +442,19 @@ public class AddMovies extends JFrame {
                 Image.SCALE_SMOOTH
             );
             posterPreview.setIcon(new ImageIcon(img));
+        }
+        String insertSQL = "INSERT INTO movies (title, description, image) VALUES (?, ?, ?)";
+        try (
+            Connection conn = DriverManager.getConnection(DB_URL, "root", "");
+            PreparedStatement stmt = conn.prepareStatement(insertSQL);
+            FileInputStream fis = new FileInputStream(selectedFile)
+        ) {
+            stmt.setString(1, "Sample Movie");
+            stmt.setBinaryStream(2, fis, (int) selectedFile.length());
+            stmt.executeUpdate();
+            System.out.println("Image saved successfully!");
+        } catch (Exception ea) {
+            ea.printStackTrace();
         }
     });
 
@@ -354,7 +510,7 @@ public class AddMovies extends JFrame {
         panel.add(editScheduleButton);
 
         // Schedules Display Area
-        JTextArea schedulesArea = new JTextArea();
+        schedulesArea = new JTextArea();
         schedulesArea.setEditable(false);
         schedulesArea.setFont(new Font("Poppins", Font.PLAIN, 14));
         schedulesArea.setLineWrap(true);
@@ -381,7 +537,11 @@ public class AddMovies extends JFrame {
             "Uptown Mall Cinema 4",
             "Uptown Mall Ultra Cinema"
         };
-        JComboBox<String> cinemaRoomComboBox = new JComboBox<>(cinemaRooms);
+        
+        //String insertSQL = "INSERT INTO movies (title, poster) VALUES (?, ?)";
+
+
+        cinemaRoomComboBox = new JComboBox<>(cinemaRooms);
         cinemaRoomComboBox.setBounds(1000, 230, 300, 35);
         cinemaRoomComboBox.setFont(new Font("Poppins", Font.PLAIN, 16));
         cinemaRoomComboBox.setBackground(Color.WHITE);
@@ -398,6 +558,46 @@ public class AddMovies extends JFrame {
         addButton.setFocusPainted(false);
         panel.add(addButton);
         
+        //addButton.addActionListener(e -> addMovieToDatabase());
+        
+        addButton.addActionListener(e -> {
+            String title = movieTitle.getText();
+            String descriptions = movieDescription.getText();
+            String ageRating = (String) ageRestriction.getSelectedItem();
+            String genress = selectedGenresArea.getText();
+            String durations = movieDuration.getText();
+            String schedules = schedulesArea.getText();
+            String selectedRoom = (String) cinemaRoomComboBox.getSelectedItem();
+            String cinemaRoom = parseCinemaRoom(selectedRoom); // Use the parsing method here
+
+            ImageIcon poster = null;
+            String posterPath = "";
+
+            if (selectedPosterFile != null) {
+                posterPath = selectedPosterFile.getAbsolutePath();
+                poster = new ImageIcon(posterPath);
+            } else {
+                posterPath = "/movie/ticketing/system/icons/default_poster.jpg";
+                poster = new ImageIcon(getClass().getResource(posterPath));
+            }
+
+            Movie newMovie = new Movie(title, descriptions, ageRating, genress, durations, schedules, cinemaRoom, poster, posterPath);
+            movies.add(newMovie);
+            addMovieToDatabase();
+
+            // Clear fields after adding
+            movieTitle.setText("Enter Title");
+            movieDescription.setText("Enter Description");
+            movieDuration.setText("Enter Duration (eg: 1h 40mins)");
+            schedulesArea.setText("");
+            selectedGenresArea.setText("");
+            posterPreview.setIcon(null);
+            selectedPosterFile = null;
+
+            JOptionPane.showMessageDialog(this, "Movie added successfully!", "Uptown Tempur Cinema", JOptionPane.INFORMATION_MESSAGE);
+        });
+
+        
         JButton backButton = new JButton ("Back");
         backButton.setBounds(1000, 350, 200, 40);
         backButton.setBackground(Color.BLACK);
@@ -406,6 +606,17 @@ public class AddMovies extends JFrame {
         backButton.setFocusPainted(false);
         panel.add(backButton);
         
+        backButton.addActionListener(new ActionListener() {
+        public void actionPerformed(ActionEvent e) {
+            // Open the Admin window
+            new Admin().setVisible(true);
+
+            // Close the current window
+            Window currentWindow = SwingUtilities.getWindowAncestor(backButton);
+            currentWindow.dispose();
+        }
+    });
+
 
         return panel;
     }
@@ -413,8 +624,7 @@ public class AddMovies extends JFrame {
         private JPanel createUpdateMoviePanel() {
             JPanel panel = new JPanel();
             panel.setLayout(new BorderLayout());
-            panel.setBackground(new Color(245, 245, 245));
-
+              panel.setBackground(new Color(245, 245, 245));
             // Create a panel to hold movie posters
             JPanel postersPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 20));
             postersPanel.setBackground(new Color(245, 245, 245));
@@ -423,7 +633,7 @@ public class AddMovies extends JFrame {
             scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
 
             // Add Movie Button
-            JButton addButton = new JButton("Anong Movie");
+            /*JButton addButton = new JButton("Anong Movie");
             addButton.setBackground(Color.BLACK);
             addButton.setForeground(Color.WHITE);
             addButton.setFont(new Font("Poppins", Font.BOLD, 18));
@@ -461,9 +671,8 @@ public class AddMovies extends JFrame {
             cinemaRoomField.setText("Enter Cinema Room");
             selectedGenresArea.setText(""); // clear selected genres
 
-            JOptionPane.showMessageDialog(this, "Movie added successfully!", "Success", JOptionPane.INFORMATION_MESSAGE);
-        });
-
+            JOptionPane.showMessageDialog(this, "Movie added successfully!", "Uptown Tempur Cinema", JOptionPane.INFORMATION_MESSAGE);
+            });*/
 
             // Refresh Button
             JButton refreshButton = new JButton("Refresh Movies");
@@ -478,7 +687,7 @@ public class AddMovies extends JFrame {
             topPanel.setLayout(new FlowLayout(FlowLayout.RIGHT));
             topPanel.setBackground(new Color(245, 245, 245));
             topPanel.add(refreshButton);
-            topPanel.add(addButton);
+            //topPanel.add(addButton);
 
             panel.add(topPanel, BorderLayout.NORTH);
             panel.add(scrollPane, BorderLayout.CENTER);
@@ -716,6 +925,17 @@ public class AddMovies extends JFrame {
 
 // Add this action listener for the Edit button in the createAddMoviePanel method
 
+        private String parseCinemaRoom(String selectedRoom) {
+            System.out.println("Parsing cinema room: " + selectedRoom);
+            if (selectedRoom.equals("Uptown Mall Ultra Cinema")) {
+                return "5";
+            } else if (selectedRoom.startsWith("Uptown Mall Cinema ")) {
+                String roomNum = selectedRoom.substring(selectedRoom.length() - 1);
+                System.out.println("Extracted room number: " + roomNum);
+                return roomNum;
+            }
+            return selectedRoom;
+        }
 
         private void updateSchedulesArea(JTextArea schedulesArea) {
             StringBuilder scheduleList = new StringBuilder();

@@ -1,21 +1,642 @@
 package movie.ticketing.system;
 
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.event.*;
+import java.awt.image.BufferedImage;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MovieShowing extends JFrame {
-    MovieShowing(){
-        setTitle("Movies");
-        setIconImage(Toolkit.getDefaultToolkit().getImage(getClass().getResource("/movie/ticketing/system/icons/logo_bnw.jpg")));
+    // Database connection parameters
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/movieticketingsystem";
+    private static final String DB_USER = "root";
+    private static final String DB_PASSWORD = "";
+    
+    // UI Components
+    private JPanel contentPane, moviesGridPanel;
+    private JScrollPane scrollPane;
+    private JLabel headerLabel, welcomeLabel;
+    private List<Movie> movies = new ArrayList<>();
+    private JTextField searchField;
+    private JComboBox<String> genreFilter;
+    private String currentUsername;
+    
+    // Colors for the luxury theme
+    private final Color BG_COLOR = new Color(18, 18, 18);        // Deep black
+    private final Color ACCENT_COLOR = new Color(212, 175, 55);  // Gold
+    private final Color TEXT_COLOR = new Color(240, 240, 240);   // Off-white
+    private final Color CARD_COLOR = new Color(30, 30, 30);      // Dark gray
+    private final Color HIGHLIGHT_COLOR = new Color(45, 45, 45); // Light gray for hover
+    
+    static {
+        try {
+            // Load JDBC driver
+            Class.forName("com.mysql.cj.jdbc.Driver");
+            System.out.println("MySQL JDBC Driver loaded successfully");
+        } catch (ClassNotFoundException e) {
+            System.err.println("Error loading MySQL JDBC driver: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+    
+    public MovieShowing() {
+        // Get the current logged-in username
+        getCurrentUsername();
+        
+        setTitle("Uptown Tempur Cinema - Now Showing");
+        try {
+            Image iconImage = Toolkit.getDefaultToolkit().getImage(getClass().getResource("/movie/ticketing/system/icons/logo_bnw.jpg"));
+            if (iconImage != null) {
+                setIconImage(iconImage);
+            }
+        } catch (Exception e) {
+            // Continue without setting an icon
+            System.out.println("Could not load application icon: " + e.getMessage());
+        }
         setSize(1370, 735);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         
+        // Initialize components
+        initComponents();
+        
+        // Load movies from database
+        loadMoviesFromDatabase();
+        
+        // Display movies in the grid
+        displayMovies();
         
         setVisible(true);
     }
-    public static void main(String[] args) {
-        new MovieShowing();
+    
+    private void getCurrentUsername() {
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+            // This is a placeholder approach to get the current user
+            // In a real application, you would have a login session mechanism
+            // For demonstration, we'll get the most recently added user (or a specific one)
+            String query = "SELECT username FROM signup ORDER BY id DESC LIMIT 1";
+            try (Statement stmt = conn.createStatement();
+                 ResultSet rs = stmt.executeQuery(query)) {
+                if (rs.next()) {
+                    currentUsername = rs.getString("username");
+                } else {
+                    currentUsername = "Guest"; // Fallback if no users exist
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            currentUsername = "Guest"; // Fallback if database access fails
+            JOptionPane.showMessageDialog(this, 
+                "Error retrieving user data: " + e.getMessage(), 
+                "Database Error", 
+                JOptionPane.ERROR_MESSAGE);
+        }
     }
     
+    private JLabel createTextLogo() {
+        JLabel textLogo = new JLabel("UPTOWN CINEMA");
+        textLogo.setFont(new Font("Poppins", Font.BOLD, 16));
+        textLogo.setForeground(ACCENT_COLOR);
+        textLogo.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR, 1),
+            BorderFactory.createEmptyBorder(10, 15, 10, 15)
+        ));
+        return textLogo;
+    }
+    
+    private void initComponents() {
+        // Set up main content pane with BorderLayout
+        contentPane = new JPanel(new BorderLayout(15, 15));
+        contentPane.setBackground(BG_COLOR);
+        contentPane.setBorder(new EmptyBorder(20, 25, 25, 25));
+        setContentPane(contentPane);
+        
+        // Header Panel with Logo and Title
+        JPanel headerPanel = createHeaderPanel();
+        contentPane.add(headerPanel, BorderLayout.NORTH);
+        
+        // Create search and filter panel
+        JPanel searchPanel = createSearchPanel();
+        contentPane.add(searchPanel, BorderLayout.CENTER);
+        
+        // Create scrollable grid for movies
+        moviesGridPanel = new JPanel();
+        moviesGridPanel.setLayout(new GridLayout(0, 4, 20, 20)); // 4 columns, adjustable rows
+        moviesGridPanel.setBackground(BG_COLOR);
+        
+        scrollPane = new JScrollPane(moviesGridPanel);
+        scrollPane.setBorder(null);
+        scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+        scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.getVerticalScrollBar().setUnitIncrement(16); // Smoother scrolling
+        scrollPane.setBackground(BG_COLOR);
+        
+        contentPane.add(scrollPane, BorderLayout.SOUTH);
+        
+        // Adjust component sizes
+        headerPanel.setPreferredSize(new Dimension(getWidth(), 100));
+        searchPanel.setPreferredSize(new Dimension(getWidth(), 60));
+        scrollPane.setPreferredSize(new Dimension(getWidth(), 500));
+    }
+    
+    private JPanel createHeaderPanel() {
+        JPanel headerPanel = new JPanel(new BorderLayout());
+        headerPanel.setBackground(BG_COLOR);
+        headerPanel.setBorder(new EmptyBorder(0, 0, 15, 0));
+        
+        // Logo on the left - create a text-based logo if image is not available
+        JLabel logoLabel;
+        try {
+            ImageIcon logoIcon = new ImageIcon(getClass().getResource("/movie/ticketing/system/icons/utm_bg.jpg"));
+            if (logoIcon.getIconWidth() <= 0) {
+                // Create text-based logo
+                logoLabel = createTextLogo();
+            } else {
+                Image scaledLogo = logoIcon.getImage().getScaledInstance(180, 60, Image.SCALE_SMOOTH);
+                logoLabel = new JLabel(new ImageIcon(scaledLogo));
+            }
+        } catch (Exception e) {
+            logoLabel = createTextLogo();
+        }
+        logoLabel.setBorder(new EmptyBorder(0, 0, 0, 20));
+        
+        // Welcome user label to the right of the logo
+        welcomeLabel = new JLabel("Welcome, " + currentUsername);
+        welcomeLabel.setFont(new Font("Poppins", Font.BOLD, 16));
+        welcomeLabel.setForeground(ACCENT_COLOR);
+        
+        // Create panel to hold logo and welcome label
+        JPanel leftPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        leftPanel.setBackground(BG_COLOR);
+        leftPanel.add(logoLabel);
+        leftPanel.add(welcomeLabel);
+        
+        // Title in the center
+        headerLabel = new JLabel("NOW SHOWING");
+        headerLabel.setFont(new Font("Poppins", Font.BOLD, 30));
+        headerLabel.setForeground(ACCENT_COLOR);
+        headerLabel.setHorizontalAlignment(JLabel.CENTER);
+        
+        // Add logout button on the right
+        JButton logoutButton = new JButton("Log Out");
+        logoutButton.setFont(new Font("Poppins", Font.BOLD, 14));
+        logoutButton.setBackground(ACCENT_COLOR);
+        logoutButton.setForeground(BG_COLOR);
+        logoutButton.setFocusPainted(false);
+        logoutButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        logoutButton.addActionListener(e -> {
+            // Close current frame and open login frame
+            dispose();
+            new LogIn().setVisible(true);
+        });
+        
+        JPanel rightPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        rightPanel.setBackground(BG_COLOR);
+        rightPanel.add(logoutButton);
+        
+        // Add components to the header panel
+        headerPanel.add(leftPanel, BorderLayout.WEST);
+        headerPanel.add(headerLabel, BorderLayout.CENTER);
+        headerPanel.add(rightPanel, BorderLayout.EAST);
+        
+        return headerPanel;
+    }
+    
+    private JPanel createSearchPanel() {
+        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 10));
+        searchPanel.setBackground(BG_COLOR);
+        
+        // Search field
+        JLabel searchLabel = new JLabel("Search:");
+        searchLabel.setFont(new Font("Poppins", Font.BOLD, 16));
+        searchLabel.setForeground(TEXT_COLOR);
+        
+        searchField = new JTextField(20);
+        searchField.setFont(new Font("Poppins", Font.PLAIN, 16));
+        searchField.setBackground(CARD_COLOR);
+        searchField.setForeground(TEXT_COLOR);
+        searchField.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR, 1),
+            BorderFactory.createEmptyBorder(5, 10, 5, 10)
+        ));
+        searchField.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyReleased(KeyEvent e) {
+                filterMovies();
+            }
+        });
+        
+        // Genre filter dropdown
+        JLabel genreLabel = new JLabel("Genre:");
+        genreLabel.setFont(new Font("Poppins", Font.BOLD, 16));
+        genreLabel.setForeground(TEXT_COLOR);
+        
+        String[] genres = {"All Genres", "Action", "Adventure", "Comedy", "Drama", "Horror", "Romance", "Science Fiction", "Thriller"};
+        genreFilter = new JComboBox<>(genres);
+        genreFilter.setFont(new Font("Poppins", Font.PLAIN, 16));
+        genreFilter.setBackground(CARD_COLOR);
+        genreFilter.setForeground(TEXT_COLOR);
+        ((JLabel)genreFilter.getRenderer()).setHorizontalAlignment(SwingConstants.CENTER);
+        genreFilter.addActionListener(e -> filterMovies());
+        
+        // Add components to search panel
+        searchPanel.add(searchLabel);
+        searchPanel.add(searchField);
+        searchPanel.add(genreLabel);
+        searchPanel.add(genreFilter);
+        
+        return searchPanel;
+    }
+    
+    private void loadMoviesFromDatabase() {
+        movies.clear();
+        String query = "SELECT * FROM movies";
+        
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(query)) {
+            
+            while (rs.next()) {
+                String title = rs.getString("title");
+                String description = rs.getString("description");
+                String ageRating = rs.getString("age_rating");
+                String genre = rs.getString("genre");
+                String duration = rs.getString("duration");
+                String cinemaRoom = rs.getString("cinema_room");
+                
+                // Get schedules for this movie from a related table if available
+                // For now, using a placeholder
+                String schedules = getSchedulesForMovie(conn, rs.getInt("movie_id"));
+                
+                // Try to load poster image from database if available
+                ImageIcon poster = null;
+                try {
+                    Blob imageBlob = rs.getBlob("poster_image");
+                    if (imageBlob != null) {
+                        byte[] imageData = imageBlob.getBytes(1, (int) imageBlob.length());
+                        poster = new ImageIcon(imageData);
+                    }
+                } catch (Exception e) {
+                    System.out.println("No poster image in database for: " + title);
+                }
+                
+                // If no image from DB, try to load from resource path
+                if (poster == null || poster.getIconWidth() <= 0) {
+                    String posterPath = "/movie/ticketing/system/posters/" + title.toLowerCase().replace(" ", "_") + ".jpg";
+                    try {
+                        poster = new ImageIcon(getClass().getResource(posterPath));
+                    } catch (Exception e) {
+                        System.out.println("Failed to load poster from resources: " + posterPath);
+                    }
+                }
+                
+                // If still no image, create placeholder
+                if (poster == null || poster.getIconWidth() <= 0) {
+                    poster = createPlaceholderImage();
+                }
+                
+                Movie movie = new Movie(title, description, ageRating, genre, duration, schedules, cinemaRoom, poster, "");
+                movies.add(movie);
+            }
+            
+            System.out.println("Loaded " + movies.size() + " movies from database");
+            
+        } catch (SQLException e) {
+            e.printStackTrace();
+            JOptionPane.showMessageDialog(this, 
+                "Error loading movies: " + e.getMessage(), 
+                "Database Error", 
+                JOptionPane.ERROR_MESSAGE);
+        }
+    }
+    
+    private String getSchedulesForMovie(Connection conn, int movieId) {
+        // This would fetch related schedules from a schedules table
+        // For now returning placeholder data
+        return "Date: 05/03/2025 | Time: 2:00 PM\nDate: 05/03/2025 | Time: 7:30 PM\nDate: 05/04/2025 | Time: 1:00 PM";
+    }
+    
+    private ImageIcon createPlaceholderImage() {
+        // Create a simple colored rectangle as a poster placeholder
+        BufferedImage bufferedImage = new BufferedImage(200, 300, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g2d = bufferedImage.createGraphics();
+        
+        // Fill with a gradient background
+        GradientPaint gradient = new GradientPaint(
+            0, 0, new Color(40, 40, 40), 
+            0, 300, new Color(20, 20, 20)
+        );
+        g2d.setPaint(gradient);
+        g2d.fillRect(0, 0, 200, 300);
+        
+        // Add a border
+        g2d.setColor(ACCENT_COLOR);
+        g2d.drawRect(0, 0, 199, 299);
+        
+        // Add "No Image" text
+        g2d.setColor(TEXT_COLOR);
+        g2d.setFont(new Font("Poppins", Font.BOLD, 16));
+        FontMetrics fm = g2d.getFontMetrics();
+        String text = "No Image";
+        int textWidth = fm.stringWidth(text);
+        g2d.drawString(text, (200 - textWidth) / 2, 150);
+        
+        g2d.dispose();
+        return new ImageIcon(bufferedImage);
+    }
+    
+    private void displayMovies() {
+        moviesGridPanel.removeAll();
+        
+        if (movies.isEmpty()) {
+            JLabel noMoviesLabel = new JLabel("No movies available at this time");
+            noMoviesLabel.setFont(new Font("Poppins", Font.BOLD, 18));
+            noMoviesLabel.setForeground(TEXT_COLOR);
+            noMoviesLabel.setHorizontalAlignment(JLabel.CENTER);
+            moviesGridPanel.add(noMoviesLabel);
+        } else {
+            for (Movie movie : movies) {
+                JPanel movieCard = createMovieCard(movie);
+                moviesGridPanel.add(movieCard);
+            }
+        }
+        
+        moviesGridPanel.revalidate();
+        moviesGridPanel.repaint();
+    }
+    
+    private JPanel createMovieCard(Movie movie) {
+        // Main card panel with box layout (vertical)
+        JPanel card = new JPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBackground(CARD_COLOR);
+        card.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1, true));
+        card.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        
+        // Hover effect for the card
+        card.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                card.setBackground(HIGHLIGHT_COLOR);
+                card.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 2, true));
+            }
+            
+            @Override
+            public void mouseExited(MouseEvent e) {
+                card.setBackground(CARD_COLOR);
+                card.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1, true));
+            }
+            
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                showMovieDetails(movie);
+            }
+        });
+        
+        // Poster label - Scale the image to fit
+        JLabel posterLabel = new JLabel();
+        posterLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        
+        // Scale poster image
+        ImageIcon poster = movie.getPoster();
+        Image img = poster.getImage().getScaledInstance(200, 280, Image.SCALE_SMOOTH);
+        posterLabel.setIcon(new ImageIcon(img));
+        posterLabel.setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
+        
+        // Title label
+        JLabel titleLabel = new JLabel(movie.getTitle());
+        titleLabel.setFont(new Font("Poppins", Font.BOLD, 16));
+        titleLabel.setForeground(TEXT_COLOR);
+        titleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        
+        // Genre label
+        JLabel genreLabel = new JLabel(movie.getGenres());
+        genreLabel.setFont(new Font("Poppins", Font.ITALIC, 12));
+        genreLabel.setForeground(ACCENT_COLOR);
+        genreLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        
+        // Add components to card
+        card.add(posterLabel);
+        card.add(titleLabel);
+        card.add(Box.createRigidArea(new Dimension(0, 5))); // Spacing
+        card.add(genreLabel);
+        card.add(Box.createRigidArea(new Dimension(0, 10))); // Bottom spacing
+        
+        return card;
+    }
+    
+    private void showMovieDetails(Movie movie) {
+        // Create a new JFrame for movie details
+        JFrame detailsFrame = new JFrame("Movie Details - " + movie.getTitle());
+        detailsFrame.setSize(900, 600);
+        detailsFrame.setLocationRelativeTo(this);
+        detailsFrame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        detailsFrame.setIconImage(getIconImage());
+        
+        // Main panel with dark theme
+        JPanel mainPanel = new JPanel(new BorderLayout(20, 0));
+        mainPanel.setBackground(BG_COLOR);
+        mainPanel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        
+        // Left panel for poster
+        JPanel posterPanel = new JPanel(new BorderLayout());
+        posterPanel.setBackground(BG_COLOR);
+        
+        // Scale poster to larger size for detail view
+        JLabel posterLabel = new JLabel();
+        ImageIcon poster = movie.getPoster();
+        Image img = poster.getImage().getScaledInstance(280, 400, Image.SCALE_SMOOTH);
+        posterLabel.setIcon(new ImageIcon(img));
+        posterLabel.setHorizontalAlignment(JLabel.CENTER);
+        posterLabel.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 2));
+        
+        posterPanel.add(posterLabel, BorderLayout.CENTER);
+        
+        // Right panel for movie details
+        JPanel detailsPanel = new JPanel();
+        detailsPanel.setLayout(new BoxLayout(detailsPanel, BoxLayout.Y_AXIS));
+        detailsPanel.setBackground(BG_COLOR);
+        detailsPanel.setBorder(new EmptyBorder(0, 10, 0, 0));
+        
+        // Movie title
+        JLabel titleLabel = new JLabel(movie.getTitle());
+        titleLabel.setFont(new Font("Poppins", Font.BOLD, 28));
+        titleLabel.setForeground(ACCENT_COLOR);
+        titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        
+        // Age rating with stylized badge
+        JPanel ratingPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 5));
+        ratingPanel.setBackground(BG_COLOR);
+        ratingPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        
+        JLabel ratingLabel = new JLabel(movie.getAgeRating());
+        ratingLabel.setFont(new Font("Poppins", Font.BOLD, 14));
+        ratingLabel.setForeground(BG_COLOR);
+        ratingLabel.setBackground(ACCENT_COLOR);
+        ratingLabel.setOpaque(true);
+        ratingLabel.setBorder(new EmptyBorder(2, 8, 2, 8));
+        ratingPanel.add(ratingLabel);
+        
+        // Duration
+        JLabel durationLabel = new JLabel(" | " + movie.getDuration());
+        durationLabel.setFont(new Font("Poppins", Font.PLAIN, 16));
+        durationLabel.setForeground(TEXT_COLOR);
+        ratingPanel.add(durationLabel);
+        
+        // Genre label
+        JLabel genreLabel = new JLabel("Genre: " + movie.getGenres());
+        genreLabel.setFont(new Font("Poppins", Font.ITALIC, 16));
+        genreLabel.setForeground(TEXT_COLOR);
+        genreLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        
+        // Cinema room
+        JLabel roomLabel = new JLabel("Cinema: Uptown Mall Cinema " + movie.getCinemaRoom());
+        roomLabel.setFont(new Font("Poppins", Font.BOLD, 16));
+        roomLabel.setForeground(TEXT_COLOR);
+        roomLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        
+        // Description with scroll pane
+        JLabel descriptionHeader = new JLabel("Synopsis");
+        descriptionHeader.setFont(new Font("Poppins", Font.BOLD, 18));
+        descriptionHeader.setForeground(ACCENT_COLOR);
+        descriptionHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+        
+        JTextArea descriptionArea = new JTextArea(movie.getDescription());
+        descriptionArea.setFont(new Font("Poppins", Font.PLAIN, 14));
+        descriptionArea.setForeground(TEXT_COLOR);
+        descriptionArea.setBackground(CARD_COLOR);
+        descriptionArea.setWrapStyleWord(true);
+        descriptionArea.setLineWrap(true);
+        descriptionArea.setEditable(false);
+        descriptionArea.setBorder(new EmptyBorder(10, 10, 10, 10));
+        
+        JScrollPane descScrollPane = new JScrollPane(descriptionArea);
+        descScrollPane.setPreferredSize(new Dimension(400, 120));
+        descScrollPane.setAlignmentX(Component.LEFT_ALIGNMENT);
+        descScrollPane.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1));
+        
+        // Schedules section
+        JLabel schedulesHeader = new JLabel("Available Shows");
+        schedulesHeader.setFont(new Font("Poppins", Font.BOLD, 18));
+        schedulesHeader.setForeground(ACCENT_COLOR);
+        schedulesHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+        
+        JTextArea schedulesArea = new JTextArea(movie.getSchedules());
+        schedulesArea.setFont(new Font("Poppins", Font.PLAIN, 14));
+        schedulesArea.setForeground(TEXT_COLOR);
+        schedulesArea.setBackground(CARD_COLOR);
+        schedulesArea.setEditable(false);
+        schedulesArea.setBorder(new EmptyBorder(10, 10, 10, 10));
+        
+        JScrollPane schedScrollPane = new JScrollPane(schedulesArea);
+        schedScrollPane.setPreferredSize(new Dimension(400, 100));
+        schedScrollPane.setAlignmentX(Component.LEFT_ALIGNMENT);
+        schedScrollPane.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1));
+        
+        // Book tickets button (no back button as requested)
+        JButton bookButton = new JButton("Book Tickets");
+        bookButton.setFont(new Font("Poppins", Font.BOLD, 16));
+        bookButton.setBackground(ACCENT_COLOR);
+        bookButton.setForeground(BG_COLOR);
+        bookButton.setFocusPainted(false);
+        bookButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        bookButton.addActionListener(e -> {
+            // Open SeatPlan class
+            new SeatPlan().setVisible(true);
+            detailsFrame.dispose();
+        });
+        
+        // Button panel for proper alignment
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        buttonPanel.setBackground(BG_COLOR);
+        buttonPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        buttonPanel.add(bookButton);
+        
+        // Add components to details panel with spacing
+        detailsPanel.add(titleLabel);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        detailsPanel.add(ratingPanel);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        detailsPanel.add(genreLabel);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+        detailsPanel.add(roomLabel);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 20)));
+        detailsPanel.add(descriptionHeader);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+        detailsPanel.add(descScrollPane);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 15)));
+        detailsPanel.add(schedulesHeader);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+        detailsPanel.add(schedScrollPane);
+        detailsPanel.add(Box.createRigidArea(new Dimension(0, 20)));
+        detailsPanel.add(buttonPanel);
+        
+        // Add panels to main panel
+        mainPanel.add(posterPanel, BorderLayout.WEST);
+        mainPanel.add(detailsPanel, BorderLayout.CENTER);
+        
+        detailsFrame.add(mainPanel);
+        detailsFrame.setVisible(true);
+    }
+    
+    private void filterMovies() {
+        String searchText = searchField.getText().toLowerCase();
+        String selectedGenre = (String) genreFilter.getSelectedItem();
+        
+        moviesGridPanel.removeAll();
+        
+        boolean moviesFound = false;
+        
+        for (Movie movie : movies) {
+            // Check if movie matches search criteria
+            boolean matchesSearch = movie.getTitle().toLowerCase().contains(searchText) || 
+                                  movie.getDescription().toLowerCase().contains(searchText);
+            
+            // Check if movie matches genre filter
+            boolean matchesGenre = selectedGenre.equals("All Genres") || 
+                                  movie.getGenres().contains(selectedGenre);
+            
+            if (matchesSearch && matchesGenre) {
+                moviesGridPanel.add(createMovieCard(movie));
+                moviesFound = true;
+            }
+        }
+        
+        if (!moviesFound) {
+            JLabel noResultsLabel = new JLabel("No movies match your search criteria");
+            noResultsLabel.setFont(new Font("Poppins", Font.BOLD, 18));
+            noResultsLabel.setForeground(TEXT_COLOR);
+            noResultsLabel.setHorizontalAlignment(JLabel.CENTER);
+            moviesGridPanel.add(noResultsLabel);
+        }
+        
+        moviesGridPanel.revalidate();
+        moviesGridPanel.repaint();
+    }
+    
+    public static void main(String[] args) {
+        try {
+            // Set system look and feel with some custom tweaks
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            
+            // Run the application
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    new MovieShowing();
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                    JOptionPane.showMessageDialog(null, 
+                        "Error starting application: " + ex.getMessage(), 
+                        "Application Error", 
+                        JOptionPane.ERROR_MESSAGE);
+                }
+            });
+            
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
 }

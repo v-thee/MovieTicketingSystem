@@ -96,7 +96,7 @@ public class LogIn extends JFrame implements ActionListener {
                 
                 if (rs.next()) {
                     dispose();
-                    new UserDashboard(); // Open User Dashboard
+                    new MovieShowing(); // Open User Dashboard
                 } else {
                     // Check admin login table
                     String adminQuery = "SELECT * FROM admin_login WHERE admin_username = ? AND admin_password = ?";

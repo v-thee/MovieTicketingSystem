@@ -94,7 +94,7 @@ public class Admin extends JFrame implements ActionListener {
         if (e.getSource() == nowShowing) {
             new MovieShowing();
         } else if (e.getSource() == viewCinema) {
-            new CinemaSeatPlan();
+            new SeatPlan();
         } else if (e.getSource() == manageMovies) {
             // Open the AddMovies class when "Manage Movies" is clicked
             new AddMovies();
