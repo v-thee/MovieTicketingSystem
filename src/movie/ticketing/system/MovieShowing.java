@@ -6,6 +6,7 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
 import java.sql.*;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -252,72 +253,102 @@ public class MovieShowing extends JFrame {
     }
     
     private void loadMoviesFromDatabase() {
-        movies.clear();
-        String query = "SELECT * FROM movies";
+    movies.clear();
+    String query = "SELECT * FROM movies";
+    
+    try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
+         Statement stmt = conn.createStatement();
+         ResultSet rs = stmt.executeQuery(query)) {
         
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(query)) {
+        while (rs.next()) {
+            String title = rs.getString("title");
+            String description = rs.getString("description");
+            String ageRating = rs.getString("age_rating");
+            String genre = rs.getString("genre");
+            String duration = rs.getString("duration");
+            String cinemaRoom = rs.getString("cinema_room");
             
-            while (rs.next()) {
-                String title = rs.getString("title");
-                String description = rs.getString("description");
-                String ageRating = rs.getString("age_rating");
-                String genre = rs.getString("genre");
-                String duration = rs.getString("duration");
-                String cinemaRoom = rs.getString("cinema_room");
-                
-                // Get schedules for this movie from a related table if available
-                // For now, using a placeholder
-                String schedules = getSchedulesForMovie(conn, rs.getInt("movie_id"));
-                
-                // Try to load poster image from database if available
-                ImageIcon poster = null;
+            // Get schedules for this movie
+            String schedules = getSchedulesForMovie(conn, rs.getInt("movie_id"));
+            
+            // Get poster from database
+            ImageIcon poster = null;
+            Blob posterBlob = rs.getBlob("poster");
+            if (posterBlob != null) {
                 try {
-                    Blob imageBlob = rs.getBlob("poster_image");
-                    if (imageBlob != null) {
-                        byte[] imageData = imageBlob.getBytes(1, (int) imageBlob.length());
-                        poster = new ImageIcon(imageData);
+                    // Read blob data into byte array
+                    byte[] imageData = posterBlob.getBytes(1, (int) posterBlob.length());
+                    
+                    // Create ImageIcon from byte array
+                    poster = new ImageIcon(imageData);
+                    
+                    // Scale the image if needed
+                    Image image = poster.getImage().getScaledInstance(200, 300, Image.SCALE_SMOOTH);
+                    poster = new ImageIcon(image);
+                } catch (SQLException e) {
+                    System.err.println("Error reading poster for movie: " + title);
+                    e.printStackTrace();
+                }
+            }
+            
+            // If no poster in database, try resources or create placeholder
+            if (poster == null || poster.getIconWidth() <= 0) {
+                // Try to load from resources
+                String posterPath = "/movie/ticketing/system/posters/" + title.toLowerCase().replace(" ", "_") + ".jpg";
+                try {
+                    poster = new ImageIcon(getClass().getResource(posterPath));
+                    if (poster != null) {
+                        Image image = poster.getImage().getScaledInstance(200, 300, Image.SCALE_SMOOTH);
+                        poster = new ImageIcon(image);
                     }
                 } catch (Exception e) {
-                    System.out.println("No poster image in database for: " + title);
+                    System.out.println("Couldn't load poster from resources: " + posterPath);
                 }
                 
-                // If no image from DB, try to load from resource path
-                if (poster == null || poster.getIconWidth() <= 0) {
-                    String posterPath = "/movie/ticketing/system/posters/" + title.toLowerCase().replace(" ", "_") + ".jpg";
-                    try {
-                        poster = new ImageIcon(getClass().getResource(posterPath));
-                    } catch (Exception e) {
-                        System.out.println("Failed to load poster from resources: " + posterPath);
-                    }
-                }
-                
-                // If still no image, create placeholder
+                // If still no poster, create placeholder
                 if (poster == null || poster.getIconWidth() <= 0) {
                     poster = createPlaceholderImage();
                 }
-                
-                Movie movie = new Movie(title, description, ageRating, genre, duration, schedules, cinemaRoom, poster, "");
-                movies.add(movie);
             }
             
-            System.out.println("Loaded " + movies.size() + " movies from database");
-            
+            Movie movie = new Movie(title, description, ageRating, genre, duration, schedules, cinemaRoom, poster, "");
+            movies.add(movie);
+        }
+        
+        System.out.println("Loaded " + movies.size() + " movies from database");
+        
+    } catch (SQLException e) {
+        e.printStackTrace();
+        JOptionPane.showMessageDialog(this, 
+            "Error loading movies: " + e.getMessage(), 
+            "Database Error", 
+            JOptionPane.ERROR_MESSAGE);
+    }
+}
+    
+    private String getSchedulesForMovie(Connection conn, int movie_id) {
+        StringBuilder schedulesBuilder = new StringBuilder();
+        String query = "SELECT showtime FROM schedules WHERE movie_id = ? ORDER BY showtime ASC";
+
+        try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+            pstmt.setInt(1, movie_id);
+            ResultSet rs = pstmt.executeQuery();
+
+            SimpleDateFormat displayFormat = new SimpleDateFormat("MM/dd/yyyy h:mm a");
+
+            while (rs.next()) {
+                Timestamp ts = rs.getTimestamp("showtime");
+                String formattedDate = displayFormat.format(ts);
+                schedulesBuilder.append(formattedDate).append("\n");
+            }
+
         } catch (SQLException e) {
             e.printStackTrace();
-            JOptionPane.showMessageDialog(this, 
-                "Error loading movies: " + e.getMessage(), 
-                "Database Error", 
-                JOptionPane.ERROR_MESSAGE);
         }
+
+        return schedulesBuilder.toString();
     }
-    
-    private String getSchedulesForMovie(Connection conn, int movieId) {
-        // This would fetch related schedules from a schedules table
-        // For now returning placeholder data
-        return "Date: 05/03/2025 | Time: 2:00 PM\nDate: 05/03/2025 | Time: 7:30 PM\nDate: 05/04/2025 | Time: 1:00 PM";
-    }
+
     
     private ImageIcon createPlaceholderImage() {
         // Create a simple colored rectangle as a poster placeholder

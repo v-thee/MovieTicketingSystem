@@ -4,6 +4,7 @@ import javax.swing.*;
 import javax.swing.border.*;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.image.BufferedImage;
 import java.text.SimpleDateFormat;
 import java.util.HashMap;
 import java.util.Map;
@@ -348,6 +349,131 @@ public class Payment extends JFrame {
         updateConfirmButtonAction("next");
     }
     
+private void processGcashPayment() {
+    // Validate GCash number
+    if (gcashNumberField.getText().trim().isEmpty()) {
+        JOptionPane.showMessageDialog(this,
+            "Please enter your GCash mobile number.",
+            "Validation Error",
+            JOptionPane.ERROR_MESSAGE);
+        return;
+    }
+
+    String gcashNumber = gcashNumberField.getText().trim();
+    if (!gcashNumber.matches("\\d{11}") || !gcashNumber.startsWith("09")) {
+        JOptionPane.showMessageDialog(this,
+            "Please enter a valid GCash mobile number (e.g., 09XXXXXXXXX).",
+            "Validation Error",
+            JOptionPane.ERROR_MESSAGE);
+        return;
+    }
+
+    // Create a panel for the QR code and instructions
+    JPanel qrPanel = new JPanel(new BorderLayout());
+    qrPanel.setBackground(BACKGROUND_COLOR);
+    qrPanel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+
+    // Try to load the GCash QR code image
+    ImageIcon qrIcon = loadGCashQRImage();
+    if (qrIcon == null) {
+        // If image not found, show error and return
+        JOptionPane.showMessageDialog(this,
+            "GCash QR code image not found.",
+            "Error",
+            JOptionPane.ERROR_MESSAGE);
+        return;
+    }
+
+    // Scale the image if needed
+    Image scaledImage = qrIcon.getImage().getScaledInstance(300, 300, Image.SCALE_SMOOTH);
+    qrIcon = new ImageIcon(scaledImage);
+
+    JLabel qrLabel = new JLabel(qrIcon);
+    qrLabel.setHorizontalAlignment(JLabel.CENTER);
+    qrPanel.add(qrLabel, BorderLayout.CENTER);
+
+    // Add instruction text with the required message
+    JLabel instructionLabel = new JLabel(
+        "<html><center><h2 style='color:" + colorToHex(PRIMARY_COLOR) + "'>GCash Payment</h2>" +
+        "<p style='color:" + colorToHex(TEXT_COLOR) + "'>Kindly complete your payment within 15 minutes to continue your reservation.</p>" +
+        "<p style='color:" + colorToHex(TEXT_COLOR) + "'>Failure to pay within 15 minutes leads to cancellation of your reservation.</p></center></html>");
+    instructionLabel.setHorizontalAlignment(JLabel.CENTER);
+    instructionLabel.setBorder(BorderFactory.createEmptyBorder(20, 0, 20, 0));
+    qrPanel.add(instructionLabel, BorderLayout.NORTH);
+
+    // Add OK button
+    JButton okButton = createButton("OK");
+    okButton.addActionListener(e -> {
+        // Return to MovieShowing class
+        returnToMovieShowing();
+    });
+
+    JPanel buttonPanel = new JPanel();
+    buttonPanel.setBackground(BACKGROUND_COLOR);
+    buttonPanel.add(okButton);
+    qrPanel.add(buttonPanel, BorderLayout.SOUTH);
+
+    // Create a dialog to show the QR code
+    JDialog qrDialog = new JDialog(this, "GCash Payment", true);
+    qrDialog.setContentPane(qrPanel);
+    qrDialog.pack();
+    qrDialog.setLocationRelativeTo(this);
+    qrDialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+    qrDialog.setVisible(true);
+}
+
+private ImageIcon loadGCashQRImage() {
+    try {
+        // Try to load from file system
+        java.io.File file = new java.io.File("/movie/ticketing/system/icons/GCash-QR-Code.jpg");
+        if (file.exists()) {
+            return new ImageIcon(file.getAbsolutePath());
+        }
+        
+        // Try to load from resources
+        java.net.URL imageURL = getClass().getResource("/movie/ticketing/system/icons/GCash-QR-Code.jpg");
+        if (imageURL != null) {
+            return new ImageIcon(imageURL);
+        }
+        
+        // Try alternative resource loading
+        imageURL = getClass().getClassLoader().getResource("/movie/ticketing/system/icons/GCash-QR-Code.jpg");
+        if (imageURL != null) {
+            return new ImageIcon(imageURL);
+        }
+    } catch (Exception e) {
+        e.printStackTrace();
+    }
+    return null;
+}
+
+private void returnToMovieShowing() {
+    // Close the payment window
+    this.dispose();
+    
+    // Open the MovieShowing window
+    try {
+        // Using reflection to avoid direct dependency
+        Class<?> movieShowingClass = Class.forName("movie.ticketing.system.MovieShowing");
+        java.awt.EventQueue.invokeLater(() -> {
+            try {
+                movieShowingClass.getConstructor().newInstance();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
+    } catch (ClassNotFoundException e) {
+        JOptionPane.showMessageDialog(this,
+            "Could not return to movie selection screen.",
+            "Error",
+            JOptionPane.ERROR_MESSAGE);
+    }
+}
+
+private String colorToHex(Color color) {
+    return String.format("#%02x%02x%02x", color.getRed(), color.getGreen(), color.getBlue());
+}
+    
     private void updateConfirmButtonAction(String action) {
         // Remove existing action listeners
         for (ActionListener al : confirmButton.getActionListeners()) {
@@ -407,7 +533,7 @@ public class Payment extends JFrame {
         dispose();
     }
     
-    private void processGcashPayment() {
+    /*private void processGcashPayment() {
         // Validate GCash number
         if (gcashNumberField.getText().trim().isEmpty()) {
             JOptionPane.showMessageDialog(this,
@@ -434,7 +560,7 @@ public class Payment extends JFrame {
             JOptionPane.INFORMATION_MESSAGE);
         
         dispose();
-    }
+    }*/
     
     // Helper methods for creating UI components with consistent styling
     private JPanel createPanel(String title) {

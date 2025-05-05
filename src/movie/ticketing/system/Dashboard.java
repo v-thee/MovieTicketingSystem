@@ -83,11 +83,11 @@ public class Dashboard extends JFrame implements ActionListener {
         buttonPanel.setBorder(new EmptyBorder(20, 0, 0, 0));
         
         // Login button
-        loginButton = createStyledButton("LOGIN", 180, 50);
+        loginButton = createStyledButton("LOG IN", 180, 50);
         loginButton.addActionListener(this);
         
         // Now showing button
-        nowShowingButton = createStyledButton("VIEW MOVIES", 180, 50);
+        nowShowingButton = createStyledButton("SIGN UP", 180, 50);
         nowShowingButton.addActionListener(this);
         
         // Add spacing between buttons
@@ -210,7 +210,7 @@ public class Dashboard extends JFrame implements ActionListener {
             new LogIn();
             // Optionally: this.dispose();
         } else if (e.getSource() == nowShowingButton) {
-            new NowShowing();
+            new SignUp();
             // Optionally: this.dispose();
         }
     }

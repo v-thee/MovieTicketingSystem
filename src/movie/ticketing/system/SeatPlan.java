@@ -571,7 +571,15 @@ public class SeatPlan extends JFrame {
         
         JButton okButton = createStylishButton("OK", accentColor);
         okButton.setPreferredSize(new Dimension(100, 35));
-        okButton.addActionListener(e -> dialog.dispose());
+        String transactionId = "TXN-12345";
+        double amount = seatPrice;
+        String seat = "";
+
+        okButton.addActionListener(e -> {
+            dialog.dispose();
+            new Payment( amount, seat); // ✅ Pass required arguments
+        });
+
         buttonPanel.add(okButton);
         
         contentPanel.add(buttonPanel, BorderLayout.SOUTH);
