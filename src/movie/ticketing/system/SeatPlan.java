@@ -6,7 +6,9 @@ import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -16,9 +18,12 @@ import java.sql.ResultSet;
 
 public class SeatPlan extends JFrame {
     private int roomId;
+    private int scheduleId; // Added to store the selected schedule
+    private int userId; // Added to store the current user ID
     private String seatRow;
     private int seatNumber;
     private String seatStatus;
+    
     // Colors - updated as requested
     private final Color availableColor = new Color(200, 200, 200); // Gray
     private final Color selectedColor = new Color(0, 120, 215); // Blue
@@ -35,9 +40,113 @@ public class SeatPlan extends JFrame {
     private final JLabel totalPriceLabel = new JLabel("Total: 0 PHP");
     private final int seatPrice = 400; // 400 PHP per seat
     private final Map<String, JButton> seatMap = new HashMap<>(); // Track all seats
+    private final Map<String, Integer> seatIdMap = new HashMap<>(); // Map seat name to seat_id
+    private final List<Integer> selectedSeatIds = new ArrayList<>(); // Track selected seat IDs
     private final String fontFamily = "Montserrat";
+    
+    // Database connection parameters
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/movieticketingsystem";
+    private static final String DB_USER = "root";
+    private static final String DB_PASSWORD = "";
 
+    // Default constructor - for previewing the UI
     public SeatPlan() {
+        this(-1, -1); // Use invalid IDs for preview mode
+    }
+    
+    // Main constructor
+    public SeatPlan(int scheduleId, int userId) {
+        this.scheduleId = scheduleId;
+        this.userId = userId;
+        
+        // If valid schedule ID, get room ID from database
+        if (scheduleId > 0) {
+            this.roomId = getRoomIdFromSchedule(scheduleId);
+        }
+        
+        initializeUI();
+        
+        // If valid IDs, load booked seats from database
+        if (scheduleId > 0) {
+            loadSeatIdsFromDatabase();
+            loadBookedSeats();
+        }
+    }
+    
+    // Get room ID from schedule ID
+    private int getRoomIdFromSchedule(int scheduleId) {
+        String query = "SELECT room_id FROM schedules WHERE schedule_id = ?";
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+             PreparedStatement stmt = conn.prepareStatement(query)) {
+            
+            stmt.setInt(1, scheduleId);
+            
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt("room_id");
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return -1; // Invalid room ID
+    }
+    
+    // Load seat IDs from database to map seat names to seat IDs
+    private void loadSeatIdsFromDatabase() {
+        String query = "SELECT seat_id, seat_row, seat_number FROM seats WHERE room_id = ?";
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+             PreparedStatement stmt = conn.prepareStatement(query)) {
+            
+            stmt.setInt(1, roomId);
+            
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    int seatId = rs.getInt("seat_id");
+                    String row = rs.getString("seat_row");
+                    int number = rs.getInt("seat_number");
+                    String seatName = row + number;
+                    
+                    seatIdMap.put(seatName, seatId);
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+    
+    // Load already booked seats and mark them as unavailable
+    private void loadBookedSeats() {
+        String query = "SELECT s.seat_row, s.seat_number FROM bookings b " +
+                       "JOIN seats s ON b.seat_id = s.seat_id " +
+                       "WHERE b.schedule_id = ? AND b.booking_status != 'Cancelled'";
+        
+        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+             PreparedStatement stmt = conn.prepareStatement(query)) {
+            
+            stmt.setInt(1, scheduleId);
+            
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    String row = rs.getString("seat_row");
+                    int number = rs.getInt("seat_number");
+                    String seatName = row + number;
+                    
+                    JButton seat = seatMap.get(seatName);
+                    if (seat != null) {
+                        seat.setBackground(bookedColor);
+                        seat.setForeground(Color.WHITE);
+                        seat.setEnabled(false);
+                        seat.setToolTipText("Seat " + seatName + " is already booked");
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+    
+    private void initializeUI() {
         setTitle("Cinema Experience");
         setSize(1400, 800);
         setLocationRelativeTo(null);
@@ -126,11 +235,21 @@ public class SeatPlan extends JFrame {
         title.setBorder(new EmptyBorder(0, 40, 0, 0));
         panel.add(title, BorderLayout.WEST);
         
-        JLabel subtitle = new JLabel("Premium Experience");
-        subtitle.setFont(new Font(fontFamily, Font.PLAIN, 16));
-        subtitle.setForeground(new Color(180, 180, 180));
-        subtitle.setBorder(new EmptyBorder(0, 0, 0, 40));
-        panel.add(subtitle, BorderLayout.EAST);
+        // Show schedule details if available
+        if (scheduleId > 0) {
+            String scheduleDetails = Booking.getScheduleDetails(scheduleId);
+            JLabel subtitle = new JLabel(scheduleDetails);
+            subtitle.setFont(new Font(fontFamily, Font.PLAIN, 14));
+            subtitle.setForeground(new Color(180, 180, 180));
+            subtitle.setBorder(new EmptyBorder(0, 0, 0, 40));
+            panel.add(subtitle, BorderLayout.EAST);
+        } else {
+            JLabel subtitle = new JLabel("Premium Experience");
+            subtitle.setFont(new Font(fontFamily, Font.PLAIN, 16));
+            subtitle.setForeground(new Color(180, 180, 180));
+            subtitle.setBorder(new EmptyBorder(0, 0, 0, 40));
+            panel.add(subtitle, BorderLayout.EAST);
+        }
         
         return panel;
     }
@@ -280,9 +399,6 @@ public class SeatPlan extends JFrame {
                 JButton seat = createSeat(seatName);
                 rowPanel.add(seat);
                 seatMap.put(seatName, seat); // Store seat reference
-                
-                // All seats are available by default
-                // (No pre-reserved seats as specified in the requirements)
             }
             block.add(rowPanel);
         }
@@ -342,10 +458,22 @@ public class SeatPlan extends JFrame {
                 seat.setBackground(selectedColor);
                 seat.setForeground(Color.WHITE);
                 selectedSeatCount++;
+                
+                // Add to selected seats list if valid seat ID exists
+                Integer seatId = seatIdMap.get(seatName);
+                if (seatId != null) {
+                    selectedSeatIds.add(seatId);
+                }
             } else if (current.equals(selectedColor)) {
                 seat.setBackground(availableColor);
                 seat.setForeground(Color.BLACK);
                 selectedSeatCount--;
+                
+                // Remove from selected seats list
+                Integer seatId = seatIdMap.get(seatName);
+                if (seatId != null) {
+                    selectedSeatIds.remove(seatId);
+                }
             }
             updateSelectionInfo();
         });
@@ -392,11 +520,11 @@ public class SeatPlan extends JFrame {
         sidebar.add(Box.createRigidArea(new Dimension(0, 30)));
         
         // Price Info Panel
-        JPanel pricePanel = new JPanel();
-        pricePanel.setLayout(new GridLayout(2, 1, 0, 12));
+JPanel pricePanel = new JPanel();
         pricePanel.setBackground(panelColor);
-        pricePanel.setMaximumSize(new Dimension(190, 70));
+        pricePanel.setLayout(new GridLayout(2, 1, 0, 10));
         pricePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        pricePanel.setMaximumSize(new Dimension(200, 50));
         
         selectedSeatsLabel.setFont(new Font(fontFamily, Font.PLAIN, 14));
         selectedSeatsLabel.setForeground(textColor);
@@ -409,42 +537,36 @@ public class SeatPlan extends JFrame {
         sidebar.add(pricePanel);
         
         sidebar.add(Box.createVerticalGlue());
+        sidebar.add(Box.createRigidArea(new Dimension(0, 20)));
         
-        // Action Buttons Panel
+        // Buttons panel
         JPanel buttonPanel = new JPanel();
-        buttonPanel.setLayout(new GridLayout(2, 1, 0, 15));
+        buttonPanel.setLayout(new BoxLayout(buttonPanel, BoxLayout.Y_AXIS));
         buttonPanel.setBackground(panelColor);
-        buttonPanel.setMaximumSize(new Dimension(190, 100));
         buttonPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         
         // Proceed Button
-        JButton proceedButton = createStylishButton("PROCEED TO PAYMENT", accentColor);
+        JButton proceedButton = createStyledButton("PROCEED TO PAYMENT", accentColor);
         proceedButton.addActionListener(e -> {
-            if (selectedSeatCount == 0) {
-                showCustomDialog("Please select at least one seat.", "No Seats Selected");
+            if (selectedSeatCount > 0) {
+                saveBookings();
             } else {
-                StringBuilder selectedSeats = new StringBuilder("<html><body style='width: 200px'>");
-                selectedSeats.append("<h3>Selected seats:</h3>");
-                selectedSeats.append("<div style='font-family:Montserrat;'>");
-                
-                seatMap.forEach((name, seat) -> {
-                    if (seat.getBackground().equals(selectedColor)) {
-                        selectedSeats.append(name).append("<br>");
-                    }
-                });
-                
-                selectedSeats.append("<br><b>Total: ")
-                          .append(selectedSeatCount * seatPrice) 
-                          .append(" PHP</b></div></body></html>");
-                
-                showCustomDialog(selectedSeats.toString(), "Booking Summary");
+                JOptionPane.showMessageDialog(this, 
+                    "Please select at least one seat to continue.", 
+                    "No Seats Selected", 
+                    JOptionPane.WARNING_MESSAGE);
             }
         });
         buttonPanel.add(proceedButton);
         
+        buttonPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+        
         // Back Button
-        JButton backButton = createStylishButton("BACK", new Color(70, 70, 75));
-        backButton.addActionListener(e -> dispose());
+        JButton backButton = createStyledButton("BACK", new Color(70, 70, 75));
+        backButton.addActionListener(e -> {
+            dispose();
+            new MovieShowing(userId).setVisible(true);
+        });
         buttonPanel.add(backButton);
         
         sidebar.add(buttonPanel);
@@ -452,87 +574,97 @@ public class SeatPlan extends JFrame {
         return sidebar;
     }
     
-    private JButton createStylishButton(String text, Color color) {
+    private JButton createStyledButton(String text, Color bgColor) {
         JButton button = new JButton(text) {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 
-                // Button background with gradient
+                g2.setColor(getBackground());
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 8, 8));
+                
+                // Add subtle gradient for depth
                 GradientPaint gradient = new GradientPaint(
-                    0, 0, color,
-                    0, getHeight(), color.darker()
+                    0, 0, 
+                    new Color(
+                        Math.min(getBackground().getRed() + 20, 255),
+                        Math.min(getBackground().getGreen() + 20, 255),
+                        Math.min(getBackground().getBlue() + 20, 255)
+                    ),
+                    0, getHeight(),
+                    getBackground()
                 );
+                
                 g2.setPaint(gradient);
                 g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 8, 8));
                 
-                // Text
-                g2.setColor(Color.WHITE);
-                g2.setFont(getFont());
-                FontMetrics fm = g2.getFontMetrics();
-                int x = (getWidth() - fm.stringWidth(getText())) / 2;
-                int y = ((getHeight() - fm.getHeight()) / 2) + fm.getAscent();
-                g2.drawString(getText(), x, y);
-                
                 g2.dispose();
+                
+                super.paintComponent(g);
             }
         };
         
-        button.setFont(new Font(fontFamily, Font.BOLD, 12));
+        button.setBackground(bgColor);
         button.setForeground(Color.WHITE);
+        button.setFont(new Font(fontFamily, Font.BOLD, 14));
         button.setFocusPainted(false);
         button.setBorderPainted(false);
         button.setContentAreaFilled(false);
-        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        button.setOpaque(false);
+        button.setAlignmentX(Component.LEFT_ALIGNMENT);
+        button.setMaximumSize(new Dimension(200, 45));
+        button.setPreferredSize(new Dimension(200, 45));
         
         return button;
     }
     
-    // Enhanced legend item method that includes color name
-    private void addEnhancedLegendItem(JPanel panel, Color color, String status, String colorName) {
-        JPanel itemPanel = new JPanel();
-        itemPanel.setBackground(panelColor);
-        itemPanel.setLayout(new BoxLayout(itemPanel, BoxLayout.X_AXIS));
-        itemPanel.setMaximumSize(new Dimension(190, 25));
-        itemPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        // Color square sample
-        JLabel colorLabel = new JLabel() {
+    private void addEnhancedLegendItem(JPanel panel, Color seatColor, String statusText, String colorName) {
+        JPanel item = new JPanel();
+        item.setLayout(new BoxLayout(item, BoxLayout.X_AXIS));
+        item.setBackground(panelColor);
+        item.setAlignmentX(Component.LEFT_ALIGNMENT);
+        item.setMaximumSize(new Dimension(200, 30));
+        
+        // Colored square
+        JPanel colorSquare = new JPanel() {
             @Override
             protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g;
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(color);
-                g2.fillRoundRect(0, 0, 16, 16, 4, 4);
+                super.paintComponent(g);
+                Graphics2D g2d = (Graphics2D) g.create();
+                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                
+                g2d.setColor(seatColor);
+                g2d.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 6, 6));
+                
+                g2d.dispose();
             }
         };
-        colorLabel.setPreferredSize(new Dimension(16, 16));
-
-        // Status text with color name in parentheses
-        JLabel textLabel = new JLabel(status + " (" + colorName + ")");
-        textLabel.setFont(new Font(fontFamily, Font.PLAIN, 12));
-        textLabel.setForeground(textColor);
-
-        itemPanel.add(colorLabel);
-        itemPanel.add(Box.createRigidArea(new Dimension(10, 0)));
-        itemPanel.add(textLabel);
-        panel.add(itemPanel);
-        panel.add(Box.createRigidArea(new Dimension(0, 10)));
+        colorSquare.setPreferredSize(new Dimension(20, 20));
+        colorSquare.setMaximumSize(new Dimension(20, 20));
+        colorSquare.setOpaque(false);
+        
+        // Status text
+        JLabel label = new JLabel(statusText + " (" + colorName + ")");
+        label.setFont(new Font(fontFamily, Font.PLAIN, 13));
+        label.setForeground(textColor);
+        
+        item.add(colorSquare);
+        item.add(Box.createRigidArea(new Dimension(10, 0)));
+        item.add(label);
+        
+        panel.add(item);
+        panel.add(Box.createRigidArea(new Dimension(0, 8)));
     }
-    
-    // Removed the old legend method as it's replaced by the enhanced one
     
     private JPanel createStatusBar() {
         JPanel statusBar = new JPanel(new BorderLayout());
         statusBar.setBackground(new Color(30, 30, 35));
         statusBar.setPreferredSize(new Dimension(0, 30));
         
-        JLabel statusLabel = new JLabel("Cinema Luxury Experience v1.0");
-        statusLabel.setFont(new Font(fontFamily, Font.PLAIN, 10));
+        JLabel statusLabel = new JLabel("  " + (scheduleId > 0 ? "Connected to database" : "Preview Mode"));
+        statusLabel.setFont(new Font(fontFamily, Font.PLAIN, 12));
         statusLabel.setForeground(new Color(150, 150, 150));
-        statusLabel.setBorder(new EmptyBorder(0, 15, 0, 0));
-        
         statusBar.add(statusLabel, BorderLayout.WEST);
         
         return statusBar;
@@ -540,56 +672,12 @@ public class SeatPlan extends JFrame {
     
     private void updateSelectionInfo() {
         selectedSeatsLabel.setText("Selected: " + selectedSeatCount + " seat(s)");
-        totalPriceLabel.setText("Total: " + (selectedSeatCount * seatPrice) + " PHP");
+        int total = selectedSeatCount * seatPrice;
+        totalPriceLabel.setText("Total: " + total + " PHP");
     }
     
-    private void showCustomDialog(String message, String title) {
-        JDialog dialog = new JDialog(this, title, true);
-        dialog.setSize(300, 250);
-        dialog.setLocationRelativeTo(this);
-        dialog.setLayout(new BorderLayout());
-        dialog.getContentPane().setBackground(backgroundColor);
-        dialog.setUndecorated(true);
-        dialog.setShape(new RoundRectangle2D.Double(0, 0, 300, 250, 10, 10));
-        
-        JPanel contentPanel = new JPanel(new BorderLayout(0, 20));
-        contentPanel.setBackground(backgroundColor);
-        contentPanel.setBorder(new EmptyBorder(20, 20, 20, 20));
-        
-        JLabel titleLabel = new JLabel(title);
-        titleLabel.setFont(new Font(fontFamily, Font.BOLD, 16));
-        titleLabel.setForeground(accentColor);
-        contentPanel.add(titleLabel, BorderLayout.NORTH);
-        
-        JLabel messageLabel = new JLabel(message);
-        messageLabel.setFont(new Font(fontFamily, Font.PLAIN, 14));
-        messageLabel.setForeground(textColor);
-        contentPanel.add(messageLabel, BorderLayout.CENTER);
-        
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttonPanel.setBackground(backgroundColor);
-        
-        JButton okButton = createStylishButton("OK", accentColor);
-        okButton.setPreferredSize(new Dimension(100, 35));
-        String transactionId = "TXN-12345";
-        double amount = seatPrice;
-        String seat = "";
-
-        okButton.addActionListener(e -> {
-            dialog.dispose();
-            new Payment( amount, seat); // ✅ Pass required arguments
-        });
-
-        buttonPanel.add(okButton);
-        
-        contentPanel.add(buttonPanel, BorderLayout.SOUTH);
-        dialog.add(contentPanel);
-        
-        dialog.setVisible(true);
-    }
-    
-    // Custom rounded border
-    class RoundedBorder extends EmptyBorder {
+    // Custom rounded border for panels
+    private static class RoundedBorder extends EmptyBorder {
         private final int radius;
         private final Color color;
         
@@ -601,112 +689,91 @@ public class SeatPlan extends JFrame {
         
         @Override
         public void paintBorder(Component c, Graphics g, int x, int y, int width, int height) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(color);
-            g2.drawRoundRect(x, y, width-1, height-1, radius, radius);
-            g2.dispose();
+            Graphics2D g2d = (Graphics2D) g.create();
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2d.setColor(color);
+            g2d.drawRoundRect(x, y, width - 1, height - 1, radius, radius);
+            g2d.dispose();
         }
     }
     
-    public SeatPlan(int roomId, String seatRow, int seatNumber, String seatStatus) {
-        this.roomId = roomId;
-        this.seatRow = seatRow;
-        this.seatNumber = seatNumber;
-        this.seatStatus = seatStatus;
-    }
-
-    // Method to save the seat to the database
-    public void saveSeat() {
-        String query = "INSERT INTO seats (room_id, seat_row, seat_number, seat_status) VALUES (?, ?, ?, ?)";
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
-             PreparedStatement stmt = conn.prepareStatement(query)) {
+    // Save bookings to database
+    private void saveBookings() {
+        if (scheduleId <= 0 || userId <= 0) {
+            JOptionPane.showMessageDialog(this, 
+                "Invalid schedule or user information. Please try again.", 
+                "Booking Error", 
+                JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        
+        if (selectedSeatIds.isEmpty()) {
+            JOptionPane.showMessageDialog(this, 
+                "Please select at least one seat to book.", 
+                "No Seats Selected", 
+                JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        
+        // Track success/failure count
+        int successCount = 0;
+        int failCount = 0;
+        List<String> bookedSeats = new ArrayList<>();
+        
+        // Create bookings for each selected seat
+        for (Integer seatId : selectedSeatIds) {
+            // First check if seat is still available
+            if (Booking.isSeatBooked(scheduleId, seatId)) {
+                failCount++;
+                continue;
+            }
             
-            stmt.setInt(1, roomId);
-            stmt.setString(2, seatRow);
-            stmt.setInt(3, seatNumber);
-            stmt.setString(4, seatStatus);
-
-            stmt.executeUpdate();
-            System.out.println("Seat saved successfully!");
-
-        } catch (SQLException e) {
-            e.printStackTrace();
+            // Create new booking
+            Booking booking = new Booking(userId, scheduleId, seatId);
+            if (booking.saveBooking()) {
+                successCount++;
+                bookedSeats.add(Booking.getSeatDetails(seatId));
+            } else {
+                failCount++;
+            }
         }
-    }
-
-    // Method to load seats from the database
-    public static void loadSeats() {
-        String query = "SELECT seat_id, room_id, seat_row, seat_number, seat_status FROM seats";
         
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
-             PreparedStatement stmt = conn.prepareStatement(query);
-             ResultSet rs = stmt.executeQuery()) {
-
-            while (rs.next()) {
-                int seatId = rs.getInt("seat_id");
-                int roomId = rs.getInt("room_id");
-                String seatRow = rs.getString("seat_row");
-                int seatNumber = rs.getInt("seat_number");
-                String seatStatus = rs.getString("seat_status");
+        // Show result message
+        if (successCount > 0) {
+            String message = "Successfully booked " + successCount + " seat(s):\n" + 
+                               String.join(", ", bookedSeats) + "\n\n" +
+                               "Total: " + (successCount * seatPrice) + " PHP";
+            
+            if (failCount > 0) {
+                message += "\n\n" + failCount + " seat(s) could not be booked.";
+            }
+            
+            JOptionPane.showMessageDialog(this, 
+                message, 
+                "Booking Successful", 
+                JOptionPane.INFORMATION_MESSAGE);
                 
-                // Display or process each seat (e.g., create a SeatPlan object or populate a GUI component)
-                System.out.println("Seat ID: " + seatId + ", Room: " + roomId + ", Row: " + seatRow + ", Number: " + seatNumber + ", Status: " + seatStatus);
-            }
-
-        } catch (SQLException e) {
-            e.printStackTrace();
+            // Return to movie showing screen after successful booking
+            dispose();
+            new MovieShowing(userId).setVisible(true);
+        } else {
+            JOptionPane.showMessageDialog(this, 
+                "Failed to book any seats. Please try again.", 
+                "Booking Failed", 
+                JOptionPane.ERROR_MESSAGE);
         }
     }
-    public void updateSeatStatus(int seatId, String newStatus) {
-        String query = "UPDATE seats SET seat_status = ? WHERE seat_id = ?";
-        
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
-             PreparedStatement stmt = conn.prepareStatement(query)) {
-        
-            stmt.setString(1, newStatus);  // 'Available' or 'Booked'
-            stmt.setInt(2, seatId);  // ID of the seat to update
-
-            int rowsUpdated = stmt.executeUpdate();
-            if (rowsUpdated > 0) {
-                System.out.println("Seat status updated successfully!");
-            }
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-    }
-
-
+    
+    // For testing the UI
     public static void main(String[] args) {
+        try {
+            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        
+        // Launch with preview mode
         SwingUtilities.invokeLater(() -> {
-            try {
-                // Set system look and feel
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-                
-                // Custom font if available
-                GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
-                Font[] fonts = ge.getAllFonts();
-                boolean hasPoppins = false;
-                boolean hasMontserrat = false;
-                
-                for (Font font : fonts) {
-                    if (font.getFontName().contains("Poppins")) {
-                        hasPoppins = true;
-                    }
-                    if (font.getFontName().contains("Montserrat")) {
-                        hasMontserrat = true;
-                    }
-                }
-                
-                // If neither font is available, register default fonts
-                if (!hasPoppins && !hasMontserrat) {
-                    System.setProperty("awt.useSystemAAFontSettings", "on");
-                    System.setProperty("swing.aatext", "true");
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
             new SeatPlan();
         });
     }

@@ -24,6 +24,7 @@ public class LogIn extends JFrame implements ActionListener {
     private JPasswordField password;
     private JButton loginButton, signupButton, showPasswordButton;
     private boolean isPasswordVisible = false;
+    private int userId;
 
     LogIn() {
         setTitle("Uptown Tempur Cinema - Login");
@@ -261,8 +262,13 @@ public class LogIn extends JFrame implements ActionListener {
                 ResultSet rs = pst.executeQuery();
                 
                 if (rs.next()) {
+                    userId = rs.getInt("id");
+                    // Store the user ID properly
+                    userId = rs.getInt("id");
+                    System.out.println("This User ID: " + userId);
+                    
                     dispose();
-                    new MovieShowing(); // Open User Dashboard
+                    new MovieShowing(userId); // Open User Dashboard with correct user ID
                 } else {
                     // Check admin credentials
                     String adminQuery = "SELECT * FROM admin_login WHERE admin_username = ? AND admin_password = ?";

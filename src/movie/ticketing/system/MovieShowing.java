@@ -6,8 +6,10 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
 import java.sql.*;
+import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 public class MovieShowing extends JFrame {
@@ -24,6 +26,8 @@ public class MovieShowing extends JFrame {
     private JTextField searchField;
     private JComboBox<String> genreFilter;
     private String currentUsername;
+    private int userId;          // To store the current user's ID
+    private int selectedMovieId;
     
     // Colors for the luxury theme
     private final Color BG_COLOR = new Color(18, 18, 18);        // Deep black
@@ -43,9 +47,12 @@ public class MovieShowing extends JFrame {
         }
     }
     
-    public MovieShowing() {
+    public MovieShowing(int userId) {
+        this.userId = userId;
+        initComponents();
         // Get the current logged-in username
         getCurrentUsername();
+        getUsernameById();
         
         setTitle("Uptown Tempur Cinema - Now Showing");
         try {
@@ -74,17 +81,83 @@ public class MovieShowing extends JFrame {
     }
     
     private void getCurrentUsername() {
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
-            // This is a placeholder approach to get the current user
-            // In a real application, you would have a login session mechanism
-            // For demonstration, we'll get the most recently added user (or a specific one)
-            String query = "SELECT username FROM signup ORDER BY id DESC LIMIT 1";
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "")) {
+            // Get the currently logged-in user from the database
+            // This approach assumes you're storing the current session somewhere
+            String query = "SELECT * FROM current_session ORDER BY login_time DESC LIMIT 1";
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery(query)) {
                 if (rs.next()) {
                     currentUsername = rs.getString("username");
+                    System.out.println("User ID: " + userId);
+                    
+                    // Get the user ID for the current user
+                    String userIdQuery = "SELECT id FROM signup WHERE username = ?";
+                    try (PreparedStatement pstmt = conn.prepareStatement(userIdQuery)) {
+                        pstmt.setString(1, currentUsername);
+                        ResultSet userRs = pstmt.executeQuery();
+                        if (userRs.next()) {
+                            userId = userRs.getInt("id");
+                            System.out.println("Movie Showing User ID: " + userId);
+                        }
+                    }
                 } else {
-                    currentUsername = "Guest"; // Fallback if no users exist
+                    // Fallback to the older approach if no session table exists
+                    query = "SELECT id, username FROM signup ORDER BY id DESC LIMIT 1";
+                    try (Statement fallbackStmt = conn.createStatement();
+                         ResultSet fallbackRs = fallbackStmt.executeQuery(query)) {
+                        if (fallbackRs.next()) {
+                            currentUsername = fallbackRs.getString("username");
+                            userId = fallbackRs.getInt("id");
+                            System.out.println("Movie Showing (2) User ID: " + userId);
+                        } else {
+                            currentUsername = "Guest"; // Fallback if no users exist
+                            userId = 0;
+                        }
+                    }
+                }
+            } catch (SQLException e) {
+                
+                ////////////////////////////HERE
+                ////////////////////////////hERE
+                ///////////////////////////HERE
+                // If first query fails (perhaps table doesn't exist), try the fallback
+                query = "SELECT id, username FROM signup ORDER BY id DESC LIMIT 1";
+                try (Statement fallbackStmt = conn.createStatement();
+                     ResultSet fallbackRs = fallbackStmt.executeQuery(query)) {
+                    if (fallbackRs.next()) {
+                        currentUsername = fallbackRs.getString("username");
+                        userId = fallbackRs.getInt("id");
+                        System.out.println("User ID 3: " + userId);
+                    } else {
+                        currentUsername = "Guest"; // Fallback if no users exist
+                        userId = 0;
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+            currentUsername = "Guest"; // Fallback if database access fails
+            userId = 0;
+            JOptionPane.showMessageDialog(this, 
+                "Error retrieving user data: " + e.getMessage(), 
+                "Database Error", 
+                JOptionPane.ERROR_MESSAGE);
+        }
+    }
+    
+        private void getUsernameById() {
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "")) {
+            String query = "SELECT username FROM signup WHERE id = ?";
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setInt(1, userId);
+                ResultSet rs = pstmt.executeQuery();
+                if (rs.next()) {
+                    currentUsername = rs.getString("username");
+                    System.out.println("Found username for User ID: " + userId);
+                } else {
+                    currentUsername = "Guest"; // Fallback if user ID doesn't exist
+                    System.out.println("No username found for User ID: " + userId);
                 }
             }
         } catch (SQLException e) {
@@ -119,9 +192,14 @@ public class MovieShowing extends JFrame {
         JPanel headerPanel = createHeaderPanel();
         contentPane.add(headerPanel, BorderLayout.NORTH);
         
+        // Create main panel to hold search and movies grid
+        JPanel mainPanel = new JPanel(new BorderLayout(0, 20));
+        mainPanel.setBackground(BG_COLOR);
+        contentPane.add(mainPanel, BorderLayout.CENTER);
+        
         // Create search and filter panel
         JPanel searchPanel = createSearchPanel();
-        contentPane.add(searchPanel, BorderLayout.CENTER);
+        mainPanel.add(searchPanel, BorderLayout.NORTH);
         
         // Create scrollable grid for movies
         moviesGridPanel = new JPanel();
@@ -135,12 +213,12 @@ public class MovieShowing extends JFrame {
         scrollPane.getVerticalScrollBar().setUnitIncrement(16); // Smoother scrolling
         scrollPane.setBackground(BG_COLOR);
         
-        contentPane.add(scrollPane, BorderLayout.SOUTH);
+        // Add scrollPane to mainPanel instead of directly to contentPane
+        mainPanel.add(scrollPane, BorderLayout.CENTER);
         
         // Adjust component sizes
         headerPanel.setPreferredSize(new Dimension(getWidth(), 100));
         searchPanel.setPreferredSize(new Dimension(getWidth(), 60));
-        scrollPane.setPreferredSize(new Dimension(getWidth(), 500));
     }
     
     private JPanel createHeaderPanel() {
@@ -181,13 +259,8 @@ public class MovieShowing extends JFrame {
         headerLabel.setForeground(ACCENT_COLOR);
         headerLabel.setHorizontalAlignment(JLabel.CENTER);
         
-        // Add logout button on the right
-        JButton logoutButton = new JButton("Log Out");
-        logoutButton.setFont(new Font("Poppins", Font.BOLD, 14));
-        logoutButton.setBackground(ACCENT_COLOR);
-        logoutButton.setForeground(BG_COLOR);
-        logoutButton.setFocusPainted(false);
-        logoutButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        // Add logout button on the right with improved styling
+        JButton logoutButton = createStyledButton("Log Out", 14);
         logoutButton.addActionListener(e -> {
             // Close current frame and open login frame
             dispose();
@@ -206,11 +279,41 @@ public class MovieShowing extends JFrame {
         return headerPanel;
     }
     
+    // Helper method to create styled buttons
+    private JButton createStyledButton(String text, int fontSize) {
+        JButton button = new JButton(text);
+        button.setFont(new Font("Poppins", Font.BOLD, fontSize));
+        button.setBackground(ACCENT_COLOR);
+        button.setForeground(BG_COLOR);
+        button.setFocusPainted(false);
+        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        button.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR.darker(), 1),
+            BorderFactory.createEmptyBorder(8, 15, 8, 15)
+        ));
+        
+        // Add hover effect
+        button.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                button.setBackground(ACCENT_COLOR.darker());
+            }
+            
+            @Override
+            public void mouseExited(MouseEvent e) {
+                button.setBackground(ACCENT_COLOR);
+            }
+        });
+        
+        return button;
+    }
+    
     private JPanel createSearchPanel() {
         JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 10));
         searchPanel.setBackground(BG_COLOR);
+        searchPanel.setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
         
-        // Search field
+        // Search field with improved styling
         JLabel searchLabel = new JLabel("Search:");
         searchLabel.setFont(new Font("Poppins", Font.BOLD, 16));
         searchLabel.setForeground(TEXT_COLOR);
@@ -221,7 +324,7 @@ public class MovieShowing extends JFrame {
         searchField.setForeground(TEXT_COLOR);
         searchField.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(ACCENT_COLOR, 1),
-            BorderFactory.createEmptyBorder(5, 10, 5, 10)
+            BorderFactory.createEmptyBorder(8, 12, 8, 12)
         ));
         searchField.addKeyListener(new KeyAdapter() {
             @Override
@@ -230,7 +333,7 @@ public class MovieShowing extends JFrame {
             }
         });
         
-        // Genre filter dropdown
+        // Genre filter dropdown with improved styling
         JLabel genreLabel = new JLabel("Genre:");
         genreLabel.setFont(new Font("Poppins", Font.BOLD, 16));
         genreLabel.setForeground(TEXT_COLOR);
@@ -240,7 +343,32 @@ public class MovieShowing extends JFrame {
         genreFilter.setFont(new Font("Poppins", Font.PLAIN, 16));
         genreFilter.setBackground(CARD_COLOR);
         genreFilter.setForeground(TEXT_COLOR);
-        ((JLabel)genreFilter.getRenderer()).setHorizontalAlignment(SwingConstants.CENTER);
+        genreFilter.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR, 1),
+            BorderFactory.createEmptyBorder(5, 5, 5, 5)
+        ));
+        
+        // Custom renderer for the dropdown
+        genreFilter.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                setHorizontalAlignment(SwingConstants.CENTER);
+                setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+                
+                if (isSelected) {
+                    setBackground(ACCENT_COLOR);
+                    setForeground(BG_COLOR);
+                } else {
+                    setBackground(CARD_COLOR);
+                    setForeground(TEXT_COLOR);
+                }
+                return this;
+            }
+        });
+        
+        // Set preferred size for the dropdown
+        genreFilter.setPreferredSize(new Dimension(200, 40));
         genreFilter.addActionListener(e -> filterMovies());
         
         // Add components to search panel
@@ -253,78 +381,79 @@ public class MovieShowing extends JFrame {
     }
     
     private void loadMoviesFromDatabase() {
-    movies.clear();
-    String query = "SELECT * FROM movies";
-    
-    try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
-         Statement stmt = conn.createStatement();
-         ResultSet rs = stmt.executeQuery(query)) {
+        movies.clear();
+        String query = "SELECT * FROM movies";
         
-        while (rs.next()) {
-            String title = rs.getString("title");
-            String description = rs.getString("description");
-            String ageRating = rs.getString("age_rating");
-            String genre = rs.getString("genre");
-            String duration = rs.getString("duration");
-            String cinemaRoom = rs.getString("cinema_room");
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
+             Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery(query)) {
             
-            // Get schedules for this movie
-            String schedules = getSchedulesForMovie(conn, rs.getInt("movie_id"));
-            
-            // Get poster from database
-            ImageIcon poster = null;
-            Blob posterBlob = rs.getBlob("poster");
-            if (posterBlob != null) {
-                try {
-                    // Read blob data into byte array
-                    byte[] imageData = posterBlob.getBytes(1, (int) posterBlob.length());
-                    
-                    // Create ImageIcon from byte array
-                    poster = new ImageIcon(imageData);
-                    
-                    // Scale the image if needed
-                    Image image = poster.getImage().getScaledInstance(200, 300, Image.SCALE_SMOOTH);
-                    poster = new ImageIcon(image);
-                } catch (SQLException e) {
-                    System.err.println("Error reading poster for movie: " + title);
-                    e.printStackTrace();
-                }
-            }
-            
-            // If no poster in database, try resources or create placeholder
-            if (poster == null || poster.getIconWidth() <= 0) {
-                // Try to load from resources
-                String posterPath = "/movie/ticketing/system/posters/" + title.toLowerCase().replace(" ", "_") + ".jpg";
-                try {
-                    poster = new ImageIcon(getClass().getResource(posterPath));
-                    if (poster != null) {
+            while (rs.next()) {
+                int movieId = rs.getInt("movie_id");
+                String title = rs.getString("title");
+                String description = rs.getString("description");
+                String ageRating = rs.getString("age_rating");
+                String genre = rs.getString("genre");
+                String duration = rs.getString("duration");
+                String cinemaRoom = rs.getString("cinema_room");
+                
+                // Get schedules for this movie
+                String schedules = getSchedulesForMovie(conn, movieId);
+                
+                // Get poster from database
+                ImageIcon poster = null;
+                Blob posterBlob = rs.getBlob("poster");
+                if (posterBlob != null) {
+                    try {
+                        // Read blob data into byte array
+                        byte[] imageData = posterBlob.getBytes(1, (int) posterBlob.length());
+                        
+                        // Create ImageIcon from byte array
+                        poster = new ImageIcon(imageData);
+                        
+                        // Scale the image if needed
                         Image image = poster.getImage().getScaledInstance(200, 300, Image.SCALE_SMOOTH);
                         poster = new ImageIcon(image);
+                    } catch (SQLException e) {
+                        System.err.println("Error reading poster for movie: " + title);
+                        e.printStackTrace();
                     }
-                } catch (Exception e) {
-                    System.out.println("Couldn't load poster from resources: " + posterPath);
                 }
                 
-                // If still no poster, create placeholder
+                // If no poster in database, try resources or create placeholder
                 if (poster == null || poster.getIconWidth() <= 0) {
-                    poster = createPlaceholderImage();
+                    // Try to load from resources
+                    String posterPath = "/movie/ticketing/system/posters/" + title.toLowerCase().replace(" ", "_") + ".jpg";
+                    try {
+                        poster = new ImageIcon(getClass().getResource(posterPath));
+                        if (poster != null) {
+                            Image image = poster.getImage().getScaledInstance(200, 300, Image.SCALE_SMOOTH);
+                            poster = new ImageIcon(image);
+                        }
+                    } catch (Exception e) {
+                        System.out.println("Couldn't load poster from resources: " + posterPath);
+                    }
+                    
+                    // If still no poster, create placeholder
+                    if (poster == null || poster.getIconWidth() <= 0) {
+                        poster = createPlaceholderImage();
+                    }
                 }
+                
+                Movie movie = new Movie(movieId, title, description, ageRating, genre, duration, schedules, cinemaRoom, poster, "");
+                movies.add(movie);
             }
             
-            Movie movie = new Movie(title, description, ageRating, genre, duration, schedules, cinemaRoom, poster, "");
-            movies.add(movie);
+            System.out.println("Loaded " + movies.size() + " movies from database");
+            
+        } catch (SQLException e) {
+            e.printStackTrace();
+            JOptionPane.showMessageDialog(this, 
+                "Error loading movies: " + e.getMessage(), 
+                "Database Error", 
+                JOptionPane.ERROR_MESSAGE);
         }
-        
-        System.out.println("Loaded " + movies.size() + " movies from database");
-        
-    } catch (SQLException e) {
-        e.printStackTrace();
-        JOptionPane.showMessageDialog(this, 
-            "Error loading movies: " + e.getMessage(), 
-            "Database Error", 
-            JOptionPane.ERROR_MESSAGE);
     }
-}
     
     private String getSchedulesForMovie(Connection conn, int movie_id) {
         StringBuilder schedulesBuilder = new StringBuilder();
@@ -348,7 +477,6 @@ public class MovieShowing extends JFrame {
 
         return schedulesBuilder.toString();
     }
-
     
     private ImageIcon createPlaceholderImage() {
         // Create a simple colored rectangle as a poster placeholder
@@ -435,15 +563,15 @@ public class MovieShowing extends JFrame {
         ImageIcon poster = movie.getPoster();
         Image img = poster.getImage().getScaledInstance(200, 280, Image.SCALE_SMOOTH);
         posterLabel.setIcon(new ImageIcon(img));
-        posterLabel.setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
+        posterLabel.setBorder(BorderFactory.createEmptyBorder(10, 0, 5, 0));
         
-        // Title label
+        // Title label with improved styling
         JLabel titleLabel = new JLabel(movie.getTitle());
         titleLabel.setFont(new Font("Poppins", Font.BOLD, 16));
         titleLabel.setForeground(TEXT_COLOR);
         titleLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
         
-        // Genre label
+        // Genre label with improved styling
         JLabel genreLabel = new JLabel(movie.getGenres());
         genreLabel.setFont(new Font("Poppins", Font.ITALIC, 12));
         genreLabel.setForeground(ACCENT_COLOR);
@@ -567,107 +695,376 @@ public class MovieShowing extends JFrame {
         schedScrollPane.setAlignmentX(Component.LEFT_ALIGNMENT);
         schedScrollPane.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1));
         
-        // Book tickets button (no back button as requested)
-        JButton bookButton = new JButton("Book Tickets");
-        bookButton.setFont(new Font("Poppins", Font.BOLD, 16));
-        bookButton.setBackground(ACCENT_COLOR);
-        bookButton.setForeground(BG_COLOR);
-        bookButton.setFocusPainted(false);
-        bookButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        // Back button and Book tickets button with improved styling
+        JButton backButton = createStyledButton("Back", 14);
+        backButton.addActionListener(e -> detailsFrame.dispose());
+        
+        JButton bookButton = createStyledButton("Book Tickets", 16);
         bookButton.addActionListener(e -> {
-            // Open SeatPlan class
-            new SeatPlan().setVisible(true);
+            // Show schedule selection dialog before opening SeatPlan
+            showScheduleDialog(movie);
             detailsFrame.dispose();
         });
         
         // Button panel for proper alignment
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 0));
         buttonPanel.setBackground(BG_COLOR);
         buttonPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        buttonPanel.add(backButton);
         buttonPanel.add(bookButton);
         
-        // Add components to details panel with spacing
-        detailsPanel.add(titleLabel);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-        detailsPanel.add(ratingPanel);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
-        detailsPanel.add(genreLabel);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
-        detailsPanel.add(roomLabel);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 20)));
-        detailsPanel.add(descriptionHeader);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
-        detailsPanel.add(descScrollPane);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 15)));
-        detailsPanel.add(schedulesHeader);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
-        detailsPanel.add(schedScrollPane);
-        detailsPanel.add(Box.createRigidArea(new Dimension(0, 20)));
-        detailsPanel.add(buttonPanel);
-        
-        // Add panels to main panel
-        mainPanel.add(posterPanel, BorderLayout.WEST);
-        mainPanel.add(detailsPanel, BorderLayout.CENTER);
-        
-        detailsFrame.add(mainPanel);
-        detailsFrame.setVisible(true);
+// Add components to details panel with spacing
+detailsPanel.add(titleLabel);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+detailsPanel.add(ratingPanel);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
+detailsPanel.add(genreLabel);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+detailsPanel.add(roomLabel);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 15)));
+detailsPanel.add(descriptionHeader);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+detailsPanel.add(descScrollPane);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 15)));
+detailsPanel.add(schedulesHeader);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 5)));
+detailsPanel.add(schedScrollPane);
+detailsPanel.add(Box.createRigidArea(new Dimension(0, 20)));
+detailsPanel.add(buttonPanel);
+
+// Add poster and details panels to main panel
+mainPanel.add(posterPanel, BorderLayout.WEST);
+mainPanel.add(detailsPanel, BorderLayout.CENTER);
+
+detailsFrame.add(mainPanel);
+detailsFrame.setVisible(true);
+}
+
+private void showScheduleDialog(Movie movie) {
+    // Store the selected movie ID for booking purposes
+    selectedMovieId = movie.getMovieId();
+    
+    // Create dialog for schedule selection
+    JDialog scheduleDialog = new JDialog(this, "Select Show Time", true);
+    scheduleDialog.setSize(500, 400);
+    scheduleDialog.setLocationRelativeTo(this);
+    scheduleDialog.setLayout(new BorderLayout());
+    scheduleDialog.getContentPane().setBackground(BG_COLOR);
+    
+    // Title panel
+    JPanel titlePanel = new JPanel();
+    titlePanel.setBackground(BG_COLOR);
+    titlePanel.setBorder(new EmptyBorder(15, 15, 5, 15));
+    
+    JLabel titleLabel = new JLabel("Select a Show Time for " + movie.getTitle());
+    titleLabel.setFont(new Font("Poppins", Font.BOLD, 18));
+    titleLabel.setForeground(ACCENT_COLOR);
+    titlePanel.add(titleLabel);
+    
+    // Create a panel for the schedule list with a border layout
+    JPanel schedulesPanel = new JPanel(new BorderLayout());
+    schedulesPanel.setBackground(BG_COLOR);
+    schedulesPanel.setBorder(new EmptyBorder(5, 15, 5, 15));
+    
+    // Create table model with columns for Date, Time, and Room
+    String[] columnNames = {"Schedule ID", "Date", "Time", "Cinema Room"};
+    DefaultListModel<ScheduleItem> scheduleListModel = new DefaultListModel<>();
+    JList<ScheduleItem> scheduleList = new JList<>(scheduleListModel);
+    
+    // Custom cell renderer for the JList
+    scheduleList.setCellRenderer(new DefaultListCellRenderer() {
+        @Override
+        public Component getListCellRendererComponent(JList<?> list, Object value, 
+                int index, boolean isSelected, boolean cellHasFocus) {
+            
+            ScheduleItem item = (ScheduleItem) value;
+            
+            JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 10));
+            panel.setPreferredSize(new Dimension(450, 50));
+            
+            if (isSelected) {
+                panel.setBackground(ACCENT_COLOR);
+            } else {
+                panel.setBackground(CARD_COLOR);
+            }
+            panel.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1));
+            
+            // Date label
+            JLabel dateLabel = new JLabel(item.getDate());
+            dateLabel.setFont(new Font("Poppins", Font.BOLD, 14));
+            dateLabel.setForeground(isSelected ? BG_COLOR : TEXT_COLOR);
+            dateLabel.setPreferredSize(new Dimension(120, 25));
+            
+            // Time label
+            JLabel timeLabel = new JLabel(item.getTime());
+            timeLabel.setFont(new Font("Poppins", Font.PLAIN, 14));
+            timeLabel.setForeground(isSelected ? BG_COLOR : TEXT_COLOR);
+            timeLabel.setPreferredSize(new Dimension(100, 25));
+            
+            // Room label
+            JLabel roomLabel = new JLabel("Cinema " + item.getRoom());
+            roomLabel.setFont(new Font("Poppins", Font.PLAIN, 14));
+            roomLabel.setForeground(isSelected ? BG_COLOR : TEXT_COLOR);
+            roomLabel.setPreferredSize(new Dimension(120, 25));
+            
+            // Add labels to panel
+            panel.add(dateLabel);
+            panel.add(timeLabel);
+            panel.add(roomLabel);
+            
+            return panel;
+        }
+    });
+    
+    scheduleList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+    scheduleList.setBackground(BG_COLOR);
+    scheduleList.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR));
+    
+    // Populate the list with schedules from database
+    loadSchedulesForMovie(movie.getMovieId(), scheduleListModel);
+    
+    JScrollPane scrollPane = new JScrollPane(scheduleList);
+    scrollPane.setBackground(BG_COLOR);
+    scrollPane.setBorder(null);
+    schedulesPanel.add(scrollPane, BorderLayout.CENTER);
+    
+    // Button panel
+    JPanel buttonPanel = new JPanel();
+    buttonPanel.setBackground(BG_COLOR);
+    buttonPanel.setBorder(new EmptyBorder(10, 15, 15, 15));
+    
+    JButton cancelButton = createStyledButton("Cancel", 14);
+    cancelButton.addActionListener(e -> scheduleDialog.dispose());
+    
+    JButton confirmButton = createStyledButton("Continue to Seat Selection", 14);
+    confirmButton.addActionListener(e -> {
+        // Get selected schedule
+        int selectedIndex = scheduleList.getSelectedIndex();
+        if (selectedIndex != -1) {
+            ScheduleItem selectedSchedule = scheduleListModel.getElementAt(selectedIndex);
+            int scheduleId = selectedSchedule.getScheduleId();
+            System.out.println("Selected Schedule ID: " + scheduleId);
+            // Open the SeatPlan frame with the selected schedule ID
+            new SeatPlan();
+            scheduleDialog.dispose();
+        } else {
+            JOptionPane.showMessageDialog(scheduleDialog, 
+                "Please select a schedule first.", 
+                "No Schedule Selected", 
+                JOptionPane.WARNING_MESSAGE);
+        }
+    });
+    
+    buttonPanel.add(cancelButton);
+    buttonPanel.add(Box.createRigidArea(new Dimension(10, 0)));
+    buttonPanel.add(confirmButton);
+    
+    // Add components to dialog
+    scheduleDialog.add(titlePanel, BorderLayout.NORTH);
+    scheduleDialog.add(schedulesPanel, BorderLayout.CENTER);
+    scheduleDialog.add(buttonPanel, BorderLayout.SOUTH);
+    
+    scheduleDialog.setVisible(true);
+}
+
+// Helper class to store schedule information
+private class ScheduleItem {
+    private int scheduleId;
+    private String date;
+    private String time;
+    private String room;
+    
+    public ScheduleItem(int scheduleId, String date, String time, String room) {
+        this.scheduleId = scheduleId;
+        this.date = date;
+        this.time = time;
+        this.room = room;
     }
     
-    private void filterMovies() {
-        String searchText = searchField.getText().toLowerCase();
-        String selectedGenre = (String) genreFilter.getSelectedItem();
+    public int getScheduleId() {
+        return scheduleId;
+    }
+    
+    public String getDate() {
+        return date;
+    }
+    
+    public String getTime() {
+        return time;
+    }
+    
+    public String getRoom() {
+        return room;
+    }
+    
+    @Override
+    public String toString() {
+        return date + " - " + time + " - Cinema " + room;
+    }
+}
+
+private void loadSchedulesForMovie(int movieId, DefaultListModel<ScheduleItem> listModel) {
+    // Clear existing items
+    listModel.clear();
+    
+    try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD)) {
+        // Query to get schedules with room information
+        String query = "SELECT s.schedule_id, s.showtime, cr.room_id " +
+                       "FROM schedules s " +
+                       "JOIN cinema_rooms cr ON s.room_id = cr.room_id " +
+                       "WHERE s.movie_id = ? " +
+                       "ORDER BY s.showtime ASC";
         
-        moviesGridPanel.removeAll();
-        
-        boolean moviesFound = false;
-        
-        for (Movie movie : movies) {
-            // Check if movie matches search criteria
-            boolean matchesSearch = movie.getTitle().toLowerCase().contains(searchText) || 
-                                  movie.getDescription().toLowerCase().contains(searchText);
+        try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+            pstmt.setInt(1, movieId);
             
-            // Check if movie matches genre filter
-            boolean matchesGenre = selectedGenre.equals("All Genres") || 
-                                  movie.getGenres().contains(selectedGenre);
-            
-            if (matchesSearch && matchesGenre) {
-                moviesGridPanel.add(createMovieCard(movie));
-                moviesFound = true;
+            try (ResultSet rs = pstmt.executeQuery()) {
+                SimpleDateFormat dateFormat = new SimpleDateFormat("MM/dd/yyyy");
+                SimpleDateFormat timeFormat = new SimpleDateFormat("h:mm a");
+                
+                while (rs.next()) {
+                    int scheduleId = rs.getInt("schedule_id");
+                    Timestamp showtime = rs.getTimestamp("showtime");
+                    String roomNumber = rs.getString("room_id");
+                    
+                    Date date = new Date(showtime.getTime());
+                    String dateStr = dateFormat.format(date);
+                    String timeStr = timeFormat.format(date);
+                    
+                    ScheduleItem item = new ScheduleItem(scheduleId, dateStr, timeStr, roomNumber);
+                    listModel.addElement(item);
+                }
             }
         }
+    } catch (SQLException e) {
+        e.printStackTrace();
+        JOptionPane.showMessageDialog(this, 
+            "Error loading schedules: " + e.getMessage(), 
+            "Database Error", 
+            JOptionPane.ERROR_MESSAGE);
+    }
+}
+
+private void filterMovies() {
+    String searchText = searchField.getText().toLowerCase();
+    String selectedGenre = (String) genreFilter.getSelectedItem();
+    
+    // Clear and rebuild movies grid
+    moviesGridPanel.removeAll();
+    
+    boolean foundMovies = false;
+    
+    for (Movie movie : movies) {
+        // Apply filters
+        boolean matchesSearch = movie.getTitle().toLowerCase().contains(searchText);
+        boolean matchesGenre = selectedGenre.equals("All Genres") || 
+                              movie.getGenres().contains(selectedGenre);
         
-        if (!moviesFound) {
-            JLabel noResultsLabel = new JLabel("No movies match your search criteria");
-            noResultsLabel.setFont(new Font("Poppins", Font.BOLD, 18));
-            noResultsLabel.setForeground(TEXT_COLOR);
-            noResultsLabel.setHorizontalAlignment(JLabel.CENTER);
-            moviesGridPanel.add(noResultsLabel);
+        if (matchesSearch && matchesGenre) {
+            JPanel movieCard = createMovieCard(movie);
+            moviesGridPanel.add(movieCard);
+            foundMovies = true;
         }
-        
-        moviesGridPanel.revalidate();
-        moviesGridPanel.repaint();
     }
     
-    public static void main(String[] args) {
+    // Show message if no movies match filters
+    if (!foundMovies) {
+        JLabel noMatchLabel = new JLabel("No movies match your filters");
+        noMatchLabel.setFont(new Font("Poppins", Font.BOLD, 18));
+        noMatchLabel.setForeground(TEXT_COLOR);
+        noMatchLabel.setHorizontalAlignment(JLabel.CENTER);
+        moviesGridPanel.add(noMatchLabel);
+    }
+    
+    // Refresh UI
+    moviesGridPanel.revalidate();
+    moviesGridPanel.repaint();
+}
+
+public static void main(String[] args) {
+    int userId = 1;
+    try {
+        // Set Look and Feel to system look and feel
+        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+    } catch (Exception e) {
+        e.printStackTrace();
+    }
+    
+    EventQueue.invokeLater(() -> {
         try {
-            // Set system look and feel with some custom tweaks
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            
-            // Run the application
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    new MovieShowing();
-                } catch (Exception ex) {
-                    ex.printStackTrace();
-                    JOptionPane.showMessageDialog(null, 
-                        "Error starting application: " + ex.getMessage(), 
-                        "Application Error", 
-                        JOptionPane.ERROR_MESSAGE);
-                }
-            });
-            
+            new MovieShowing(userId);
         } catch (Exception e) {
             e.printStackTrace();
         }
+    });
+}
+
+// Movie class to store movie data
+private class Movie {
+    private int movieId;
+    private String title;
+    private String description;
+    private String ageRating;
+    private String genres;
+    private String duration;
+    private String schedules;
+    private String cinemaRoom;
+    private ImageIcon poster;
+    private String director;
+    
+    public Movie(int movieId, String title, String description, String ageRating, 
+                String genres, String duration, String schedules, String cinemaRoom,
+                ImageIcon poster, String director) {
+        this.movieId = movieId;
+        this.title = title;
+        this.description = description;
+        this.ageRating = ageRating;
+        this.genres = genres;
+        this.duration = duration;
+        this.schedules = schedules;
+        this.cinemaRoom = cinemaRoom;
+        this.poster = poster;
+        this.director = director;
     }
+    
+    public int getMovieId() {
+        return movieId;
+    }
+    
+    public String getTitle() {
+        return title;
+    }
+    
+    public String getDescription() {
+        return description;
+    }
+    
+    public String getAgeRating() {
+        return ageRating;
+    }
+    
+    public String getGenres() {
+        return genres;
+    }
+    
+    public String getDuration() {
+        return duration;
+    }
+    
+    public String getSchedules() {
+        return schedules;
+    }
+    
+    public String getCinemaRoom() {
+        return cinemaRoom;
+    }
+    
+    public ImageIcon getPoster() {
+        return poster;
+    }
+    
+    public String getDirector() {
+        return director;
+    }
+}
 }
