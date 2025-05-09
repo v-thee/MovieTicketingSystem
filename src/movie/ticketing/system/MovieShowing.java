@@ -49,9 +49,9 @@ public class MovieShowing extends JFrame {
     
     public MovieShowing(int userId) {
         this.userId = userId;
-        initComponents();
+        this.currentUsername = fetchUsernameById(this.userId);
         // Get the current logged-in username
-        getCurrentUsername();
+        //getCurrentUsername();
         getUsernameById();
         
         setTitle("Uptown Tempur Cinema - Now Showing");
@@ -80,71 +80,37 @@ public class MovieShowing extends JFrame {
         setVisible(true);
     }
     
-    private void getCurrentUsername() {
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "")) {
-            // Get the currently logged-in user from the database
-            // This approach assumes you're storing the current session somewhere
-            String query = "SELECT * FROM current_session ORDER BY login_time DESC LIMIT 1";
-            try (Statement stmt = conn.createStatement();
-                 ResultSet rs = stmt.executeQuery(query)) {
+    private String fetchUsernameById(int userIdToFetch) {
+        if (userIdToFetch <= 0) {
+            // This case might occur if LogIn somehow passes an invalid ID, though unlikely with current LogIn logic.
+            System.err.println("MovieShowing: Invalid User ID provided for fetching username: " + userIdToFetch);
+            return "Guest";
+        }
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "")) { // Use class constants
+            String query = "SELECT username FROM signup WHERE id = ?";
+            try (PreparedStatement pstmt = conn.prepareStatement(query)) {
+                pstmt.setInt(1, userIdToFetch);
+                ResultSet rs = pstmt.executeQuery();
                 if (rs.next()) {
-                    currentUsername = rs.getString("username");
-                    System.out.println("User ID: " + userId);
-                    
-                    // Get the user ID for the current user
-                    String userIdQuery = "SELECT id FROM signup WHERE username = ?";
-                    try (PreparedStatement pstmt = conn.prepareStatement(userIdQuery)) {
-                        pstmt.setString(1, currentUsername);
-                        ResultSet userRs = pstmt.executeQuery();
-                        if (userRs.next()) {
-                            userId = userRs.getInt("id");
-                            System.out.println("Movie Showing User ID: " + userId);
-                        }
-                    }
+                    String username = rs.getString("username");
+                    System.out.println("MovieShowing: Fetched username '" + username + "' for User ID: " + userIdToFetch);
+                    return username;
                 } else {
-                    // Fallback to the older approach if no session table exists
-                    query = "SELECT id, username FROM signup ORDER BY id DESC LIMIT 1";
-                    try (Statement fallbackStmt = conn.createStatement();
-                         ResultSet fallbackRs = fallbackStmt.executeQuery(query)) {
-                        if (fallbackRs.next()) {
-                            currentUsername = fallbackRs.getString("username");
-                            userId = fallbackRs.getInt("id");
-                            System.out.println("Movie Showing (2) User ID: " + userId);
-                        } else {
-                            currentUsername = "Guest"; // Fallback if no users exist
-                            userId = 0;
-                        }
-                    }
-                }
-            } catch (SQLException e) {
-                
-                ////////////////////////////HERE
-                ////////////////////////////hERE
-                ///////////////////////////HERE
-                // If first query fails (perhaps table doesn't exist), try the fallback
-                query = "SELECT id, username FROM signup ORDER BY id DESC LIMIT 1";
-                try (Statement fallbackStmt = conn.createStatement();
-                     ResultSet fallbackRs = fallbackStmt.executeQuery(query)) {
-                    if (fallbackRs.next()) {
-                        currentUsername = fallbackRs.getString("username");
-                        userId = fallbackRs.getInt("id");
-                        System.out.println("User ID 3: " + userId);
-                    } else {
-                        currentUsername = "Guest"; // Fallback if no users exist
-                        userId = 0;
-                    }
+                    System.err.println("MovieShowing: No username found for User ID: " + userIdToFetch);
+                    return "Guest"; // Fallback if user ID doesn't exist
                 }
             }
         } catch (SQLException e) {
             e.printStackTrace();
             currentUsername = "Guest"; // Fallback if database access fails
-            userId = 0;
-            JOptionPane.showMessageDialog(this, 
-                "Error retrieving user data: " + e.getMessage(), 
-                "Database Error", 
+            JOptionPane.showMessageDialog(this,
+                "Error retrieving user data: " + e.getMessage(),
+                "Database Error",
                 JOptionPane.ERROR_MESSAGE);
+            return "Guest";
         }
     }
+
     
         private void getUsernameById() {
         try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "")) {
@@ -189,7 +155,7 @@ public class MovieShowing extends JFrame {
         setContentPane(contentPane);
         
         // Header Panel with Logo and Title
-        JPanel headerPanel = createHeaderPanel();
+        JPanel headerPanel = createHeaderPanel(); // This will now use the correctly set currentUsername
         contentPane.add(headerPanel, BorderLayout.NORTH);
         
         // Create main panel to hold search and movies grid
@@ -213,13 +179,15 @@ public class MovieShowing extends JFrame {
         scrollPane.getVerticalScrollBar().setUnitIncrement(16); // Smoother scrolling
         scrollPane.setBackground(BG_COLOR);
         
-        // Add scrollPane to mainPanel instead of directly to contentPane
         mainPanel.add(scrollPane, BorderLayout.CENTER);
         
-        // Adjust component sizes
         headerPanel.setPreferredSize(new Dimension(getWidth(), 100));
         searchPanel.setPreferredSize(new Dimension(getWidth(), 60));
     }
+
+
+    // ... (createHeaderPanel, createStyledButton, createSearchPanel, loadMoviesFromDatabase, etc.)
+
     
     private JPanel createHeaderPanel() {
         JPanel headerPanel = new JPanel(new BorderLayout());
@@ -740,132 +708,81 @@ detailsFrame.add(mainPanel);
 detailsFrame.setVisible(true);
 }
 
-private void showScheduleDialog(Movie movie) {
-    // Store the selected movie ID for booking purposes
-    selectedMovieId = movie.getMovieId();
-    
-    // Create dialog for schedule selection
-    JDialog scheduleDialog = new JDialog(this, "Select Show Time", true);
-    scheduleDialog.setSize(500, 400);
-    scheduleDialog.setLocationRelativeTo(this);
-    scheduleDialog.setLayout(new BorderLayout());
-    scheduleDialog.getContentPane().setBackground(BG_COLOR);
-    
-    // Title panel
-    JPanel titlePanel = new JPanel();
-    titlePanel.setBackground(BG_COLOR);
-    titlePanel.setBorder(new EmptyBorder(15, 15, 5, 15));
-    
-    JLabel titleLabel = new JLabel("Select a Show Time for " + movie.getTitle());
-    titleLabel.setFont(new Font("Poppins", Font.BOLD, 18));
-    titleLabel.setForeground(ACCENT_COLOR);
-    titlePanel.add(titleLabel);
-    
-    // Create a panel for the schedule list with a border layout
-    JPanel schedulesPanel = new JPanel(new BorderLayout());
-    schedulesPanel.setBackground(BG_COLOR);
-    schedulesPanel.setBorder(new EmptyBorder(5, 15, 5, 15));
-    
-    // Create table model with columns for Date, Time, and Room
-    String[] columnNames = {"Schedule ID", "Date", "Time", "Cinema Room"};
-    DefaultListModel<ScheduleItem> scheduleListModel = new DefaultListModel<>();
-    JList<ScheduleItem> scheduleList = new JList<>(scheduleListModel);
-    
-    // Custom cell renderer for the JList
-    scheduleList.setCellRenderer(new DefaultListCellRenderer() {
-        @Override
-        public Component getListCellRendererComponent(JList<?> list, Object value, 
-                int index, boolean isSelected, boolean cellHasFocus) {
-            
-            ScheduleItem item = (ScheduleItem) value;
-            
-            JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 10));
-            panel.setPreferredSize(new Dimension(450, 50));
-            
-            if (isSelected) {
-                panel.setBackground(ACCENT_COLOR);
+// MovieShowing.java - Original Snippet
+    private void showScheduleDialog(Movie movie) {
+        // Store the selected movie ID for booking purposes
+        selectedMovieId = movie.getMovieId();
+
+        // Create dialog for schedule selection
+        JDialog scheduleDialog = new JDialog(this, "Select Show Time", true);
+        scheduleDialog.setSize(500, 400);
+        scheduleDialog.setLocationRelativeTo(this);
+        scheduleDialog.setLayout(new BorderLayout());
+        scheduleDialog.getContentPane().setBackground(BG_COLOR);
+
+        // Title panel
+        JPanel titlePanel = new JPanel();
+        // ... (titlePanel setup)
+
+        // Create a panel for the schedule list with a border layout
+        JPanel schedulesPanel = new JPanel(new BorderLayout());
+        // ... (schedulesPanel setup)
+
+        // Create table model with columns for Date, Time, and Room
+        // String[] columnNames = {"Schedule ID", "Date", "Time", "Cinema Room"}; // This was commented out in original, good
+        DefaultListModel<ScheduleItem> scheduleListModel = new DefaultListModel<>(); // Declared here
+        JList<ScheduleItem> scheduleList = new JList<>(scheduleListModel); // Declared here
+
+        // ... (scheduleList setup and cell renderer)
+
+        // Populate the list with schedules from database
+        loadSchedulesForMovie(movie.getMovieId(), scheduleListModel);
+
+        JScrollPane scrollPane = new JScrollPane(scheduleList);
+        // ... (scrollPane setup)
+        schedulesPanel.add(scrollPane, BorderLayout.CENTER);
+
+        // Button panel
+        JPanel buttonPanel = new JPanel();
+        // ... (buttonPanel setup)
+
+        JButton cancelButton = createStyledButton("Cancel", 14);
+        cancelButton.addActionListener(e -> scheduleDialog.dispose());
+
+        JButton confirmButton = createStyledButton("Continue to Seat Selection", 14); // Declared here
+        confirmButton.addActionListener(e -> {
+            int selectedIndex = scheduleList.getSelectedIndex();
+            if (selectedIndex != -1) {
+                ScheduleItem selectedSchedule = scheduleListModel.getElementAt(selectedIndex);
+                int scheduleIdForBooking = selectedSchedule.getScheduleId();
+
+                System.out.println("MovieShowing: WILL ATTEMPT TO OPEN SeatPlan with Schedule ID: " + scheduleIdForBooking + ", User ID: " + this.userId); // Add more distinct log
+
+                new SeatPlan(scheduleIdForBooking, this.userId); // This is the intended call
+
+                scheduleDialog.dispose();
             } else {
-                panel.setBackground(CARD_COLOR);
+                JOptionPane.showMessageDialog(scheduleDialog, 
+                    "Please select a schedule first.", 
+                    "No Schedule Selected", 
+                    JOptionPane.WARNING_MESSAGE);
             }
-            panel.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1));
-            
-            // Date label
-            JLabel dateLabel = new JLabel(item.getDate());
-            dateLabel.setFont(new Font("Poppins", Font.BOLD, 14));
-            dateLabel.setForeground(isSelected ? BG_COLOR : TEXT_COLOR);
-            dateLabel.setPreferredSize(new Dimension(120, 25));
-            
-            // Time label
-            JLabel timeLabel = new JLabel(item.getTime());
-            timeLabel.setFont(new Font("Poppins", Font.PLAIN, 14));
-            timeLabel.setForeground(isSelected ? BG_COLOR : TEXT_COLOR);
-            timeLabel.setPreferredSize(new Dimension(100, 25));
-            
-            // Room label
-            JLabel roomLabel = new JLabel("Cinema " + item.getRoom());
-            roomLabel.setFont(new Font("Poppins", Font.PLAIN, 14));
-            roomLabel.setForeground(isSelected ? BG_COLOR : TEXT_COLOR);
-            roomLabel.setPreferredSize(new Dimension(120, 25));
-            
-            // Add labels to panel
-            panel.add(dateLabel);
-            panel.add(timeLabel);
-            panel.add(roomLabel);
-            
-            return panel;
-        }
-    });
+        });
+
+        buttonPanel.add(cancelButton);
+        buttonPanel.add(Box.createRigidArea(new Dimension(10, 0)));
+        buttonPanel.add(confirmButton); // confirmButton is in scope
+
+        // Add components to dialog
+        scheduleDialog.add(titlePanel, BorderLayout.NORTH);
+        scheduleDialog.add(schedulesPanel, BorderLayout.CENTER);
+        scheduleDialog.add(buttonPanel, BorderLayout.SOUTH);
+
+        scheduleDialog.setVisible(true);
+    }
+
     
-    scheduleList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-    scheduleList.setBackground(BG_COLOR);
-    scheduleList.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR));
-    
-    // Populate the list with schedules from database
-    loadSchedulesForMovie(movie.getMovieId(), scheduleListModel);
-    
-    JScrollPane scrollPane = new JScrollPane(scheduleList);
-    scrollPane.setBackground(BG_COLOR);
-    scrollPane.setBorder(null);
-    schedulesPanel.add(scrollPane, BorderLayout.CENTER);
-    
-    // Button panel
-    JPanel buttonPanel = new JPanel();
-    buttonPanel.setBackground(BG_COLOR);
-    buttonPanel.setBorder(new EmptyBorder(10, 15, 15, 15));
-    
-    JButton cancelButton = createStyledButton("Cancel", 14);
-    cancelButton.addActionListener(e -> scheduleDialog.dispose());
-    
-    JButton confirmButton = createStyledButton("Continue to Seat Selection", 14);
-    confirmButton.addActionListener(e -> {
-        // Get selected schedule
-        int selectedIndex = scheduleList.getSelectedIndex();
-        if (selectedIndex != -1) {
-            ScheduleItem selectedSchedule = scheduleListModel.getElementAt(selectedIndex);
-            int scheduleId = selectedSchedule.getScheduleId();
-            System.out.println("Selected Schedule ID: " + scheduleId);
-            // Open the SeatPlan frame with the selected schedule ID
-            new SeatPlan();
-            scheduleDialog.dispose();
-        } else {
-            JOptionPane.showMessageDialog(scheduleDialog, 
-                "Please select a schedule first.", 
-                "No Schedule Selected", 
-                JOptionPane.WARNING_MESSAGE);
-        }
-    });
-    
-    buttonPanel.add(cancelButton);
-    buttonPanel.add(Box.createRigidArea(new Dimension(10, 0)));
-    buttonPanel.add(confirmButton);
-    
-    // Add components to dialog
-    scheduleDialog.add(titlePanel, BorderLayout.NORTH);
-    scheduleDialog.add(schedulesPanel, BorderLayout.CENTER);
-    scheduleDialog.add(buttonPanel, BorderLayout.SOUTH);
-    
-    scheduleDialog.setVisible(true);
-}
+    // ... (rest of MovieShowing.java: ScheduleItem, loadSchedulesForMovie, filterMovies, main, Movie class)
 
 // Helper class to store schedule information
 private class ScheduleItem {

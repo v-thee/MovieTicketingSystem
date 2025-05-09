@@ -52,31 +52,60 @@ public class SeatPlan extends JFrame {
     // Default constructor - for previewing the UI
     public SeatPlan() {
         this(-1, -1); // Use invalid IDs for preview mode
+        System.out.println("!!!! SEAT_PLAN DEFAULT CONSTRUCTOR (no-args) CALLED !!!!");
+    }
+    
+        private void loadSeatIdsFromDatabase() { // <--- THE METHOD DEFINITION
+        String query = "SELECT seat_id, seat_row, seat_number FROM seats WHERE room_id = ?";
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
+             PreparedStatement stmt = conn.prepareStatement(query)) {
+
+            stmt.setInt(1, roomId); // 'roomId' is a class member, so it's accessible
+
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    int seatId = rs.getInt("seat_id");
+                    String row = rs.getString("seat_row");
+                    int number = rs.getInt("seat_number");
+                    String seatName = row + number;
+
+                    seatIdMap.put(seatName, seatId);
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
     }
     
     // Main constructor
     public SeatPlan(int scheduleId, int userId) {
+        System.out.println("!!!! SEAT_PLAN PARAMETERIZED CONSTRUCTOR CALLED !!!! With Schedule ID: " + scheduleId + ", User ID: " + userId);
         this.scheduleId = scheduleId;
         this.userId = userId;
         
-        // If valid schedule ID, get room ID from database
-        if (scheduleId > 0) {
-            this.roomId = getRoomIdFromSchedule(scheduleId);
+        System.out.println("SeatPlan: Initialized with Schedule ID: " + this.scheduleId + ", User ID: " + this.userId); // Add log
+
+        if (this.scheduleId > 0) { // Use this.scheduleId
+            this.roomId = getRoomIdFromSchedule(this.scheduleId); // Use this.scheduleId
+            System.out.println("SeatPlan: Fetched Room ID: " + this.roomId + " for Schedule ID: " + this.scheduleId);
+        } else {
+            System.err.println("SeatPlan: Invalid Schedule ID on initialization: " + this.scheduleId);
         }
         
         initializeUI();
         
-        // If valid IDs, load booked seats from database
-        if (scheduleId > 0) {
-            loadSeatIdsFromDatabase();
-            loadBookedSeats();
+        if (this.scheduleId > 0 && this.roomId > 0) { // Check roomId too
+            loadSeatIdsFromDatabase(); // Depends on roomId
+            loadBookedSeats();         // Depends on scheduleId
+        } else {
+             System.err.println("SeatPlan: Skipping seat data loading due to invalid schedule/room ID.");
         }
     }
     
     // Get room ID from schedule ID
     private int getRoomIdFromSchedule(int scheduleId) {
         String query = "SELECT room_id FROM schedules WHERE schedule_id = ?";
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
              PreparedStatement stmt = conn.prepareStatement(query)) {
             
             stmt.setInt(1, scheduleId);
@@ -92,36 +121,13 @@ public class SeatPlan extends JFrame {
         return -1; // Invalid room ID
     }
     
-    // Load seat IDs from database to map seat names to seat IDs
-    private void loadSeatIdsFromDatabase() {
-        String query = "SELECT seat_id, seat_row, seat_number FROM seats WHERE room_id = ?";
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
-             PreparedStatement stmt = conn.prepareStatement(query)) {
-            
-            stmt.setInt(1, roomId);
-            
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    int seatId = rs.getInt("seat_id");
-                    String row = rs.getString("seat_row");
-                    int number = rs.getInt("seat_number");
-                    String seatName = row + number;
-                    
-                    seatIdMap.put(seatName, seatId);
-                }
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
-        }
-    }
-    
     // Load already booked seats and mark them as unavailable
     private void loadBookedSeats() {
         String query = "SELECT s.seat_row, s.seat_number FROM bookings b " +
                        "JOIN seats s ON b.seat_id = s.seat_id " +
                        "WHERE b.schedule_id = ? AND b.booking_status != 'Cancelled'";
         
-        try (Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASSWORD);
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
              PreparedStatement stmt = conn.prepareStatement(query)) {
             
             stmt.setInt(1, scheduleId);
@@ -564,8 +570,10 @@ JPanel pricePanel = new JPanel();
         // Back Button
         JButton backButton = createStyledButton("BACK", new Color(70, 70, 75));
         backButton.addActionListener(e -> {
-            dispose();
-            new MovieShowing(userId).setVisible(true);
+            dispose(); // Disposes the current SeatPlan
+            // This line below might be the source of the SECOND MovieShowing instance with bad user ID
+            // if this.userId in SeatPlan is -1 (which it is in the error scenario)
+            new MovieShowing(userId).setVisible(true); // 'userId' here is SeatPlan's 'this.userId'
         });
         buttonPanel.add(backButton);
         
@@ -699,68 +707,102 @@ JPanel pricePanel = new JPanel();
     
     // Save bookings to database
     private void saveBookings() {
+        System.out.println("SeatPlan.saveBookings: Attempting to save. scheduleId=" + scheduleId + ", userId=" + userId);
+        System.out.println("SeatPlan.saveBookings: Current selectedSeatIds: " + selectedSeatIds);
+
         if (scheduleId <= 0 || userId <= 0) {
-            JOptionPane.showMessageDialog(this, 
-                "Invalid schedule or user information. Please try again.", 
-                "Booking Error", 
+            JOptionPane.showMessageDialog(this,
+                "Invalid schedule or user information. Please try again.",
+                "Booking Error",
                 JOptionPane.ERROR_MESSAGE);
             return;
         }
-        
+
         if (selectedSeatIds.isEmpty()) {
-            JOptionPane.showMessageDialog(this, 
-                "Please select at least one seat to book.", 
-                "No Seats Selected", 
+            JOptionPane.showMessageDialog(this,
+                "Please select at least one seat to book.",
+                "No Seats Selected",
                 JOptionPane.WARNING_MESSAGE);
             return;
         }
-        
-        // Track success/failure count
+
         int successCount = 0;
         int failCount = 0;
-        List<String> bookedSeats = new ArrayList<>();
-        
-        // Create bookings for each selected seat
-        for (Integer seatId : selectedSeatIds) {
-            // First check if seat is still available
-            if (Booking.isSeatBooked(scheduleId, seatId)) {
+        List<String> bookedSeatDisplayNames = new ArrayList<>();
+        List<Integer> successfullyCreatedBookingIds = new ArrayList<>(); // To store IDs of 'Pending' bookings
+
+        for (Integer seatIdToBook : selectedSeatIds) {
+            if (seatIdToBook == null || seatIdToBook <= 0) {
+                System.err.println("SeatPlan.saveBookings: Invalid seat_id found: " + seatIdToBook + ". Skipping.");
                 failCount++;
                 continue;
             }
-            
-            // Create new booking
-            Booking booking = new Booking(userId, scheduleId, seatId);
-            if (booking.saveBooking()) {
+
+            if (Booking.isSeatBooked(this.scheduleId, seatIdToBook)) {
+                System.err.println("SeatPlan.saveBookings: Seat ID " + seatIdToBook + " is already booked for schedule " + this.scheduleId + ".");
+                failCount++;
+                continue;
+            }
+
+            Booking booking = new Booking(this.userId, this.scheduleId, seatIdToBook);
+            // booking.setBookingStatus("Pending"); // Already default in Booking constructor
+            System.out.println("SeatPlan.saveBookings: Attempting to save 'Pending' booking for UserID: " + this.userId + ", SchedID: " + this.scheduleId + ", SeatID: " + seatIdToBook);
+
+            if (booking.saveBooking()) { // This creates the 'Pending' booking
                 successCount++;
-                bookedSeats.add(Booking.getSeatDetails(seatId));
+                successfullyCreatedBookingIds.add(booking.getBookingId()); // Store the generated booking_id
+                String seatDetails = Booking.getSeatDetails(seatIdToBook);
+                bookedSeatDisplayNames.add(seatDetails);
+                System.out.println("SeatPlan.saveBookings: Successfully saved 'Pending' booking_id: " + booking.getBookingId() + " for seat_id: " + seatIdToBook + " (Details: " + seatDetails + ")");
             } else {
                 failCount++;
+                System.err.println("SeatPlan.saveBookings: Failed to save 'Pending' booking for seat_id: " + seatIdToBook);
             }
         }
-        
-        // Show result message
+
         if (successCount > 0) {
-            String message = "Successfully booked " + successCount + " seat(s):\n" + 
-                               String.join(", ", bookedSeats) + "\n\n" +
-                               "Total: " + (successCount * seatPrice) + " PHP";
-            
+            // All selected available seats are now booked with "Pending" status.
+            // Now, proceed to payment.
+            double totalAmountForPayment = successCount * seatPrice;
+            String seatSummaryForPayment = String.join(", ", bookedSeatDisplayNames);
+
+            // Display a pre-payment summary if desired, or go straight to Payment window
+            String prePaymentMessage = "You have selected " + successCount + " seat(s):\n" +
+                                       seatSummaryForPayment + "\n" +
+                                       "Total Amount: " + totalAmountForPayment + " PHP\n\n" +
+                                       "These seats are now temporarily reserved (Pending). Proceed to payment to confirm.";
             if (failCount > 0) {
-                message += "\n\n" + failCount + " seat(s) could not be booked.";
+                prePaymentMessage += "\n\n" + failCount + " initially selected seat(s) could not be reserved (e.g., booked by someone else).";
             }
-            
-            JOptionPane.showMessageDialog(this, 
-                message, 
-                "Booking Successful", 
-                JOptionPane.INFORMATION_MESSAGE);
-                
-            // Return to movie showing screen after successful booking
-            dispose();
-            new MovieShowing(userId).setVisible(true);
-        } else {
-            JOptionPane.showMessageDialog(this, 
-                "Failed to book any seats. Please try again.", 
-                "Booking Failed", 
+
+            int proceed = JOptionPane.showConfirmDialog(this,
+                                         prePaymentMessage,
+                                         "Confirm Reservation & Proceed to Payment",
+                                         JOptionPane.OK_CANCEL_OPTION,
+                                         JOptionPane.INFORMATION_MESSAGE);
+
+            if (proceed == JOptionPane.OK_OPTION) {
+                dispose(); // Close SeatPlan window
+                // Pass total amount, seat summary (for display in Payment), and the list of PENDING booking IDs
+                new Payment(totalAmountForPayment, seatSummaryForPayment, successfullyCreatedBookingIds, this.userId); // Added userId
+            } else {
+                // User cancelled before payment.
+                // Optionally, you could try to cancel the "Pending" bookings here,
+                // or have a background job that cleans up old "Pending" bookings.
+                // For simplicity now, we'll leave them as Pending.
+                System.out.println("SeatPlan.saveBookings: User cancelled before proceeding to payment. Pending bookings remain.");
+                 // Go back to movie showing
+                dispose();
+                new MovieShowing(this.userId).setVisible(true);
+            }
+
+        } else { // No seats were successfully reserved as "Pending"
+            JOptionPane.showMessageDialog(this,
+                "Failed to reserve any of the selected seats. They might have been booked by someone else. Please try again.",
+                "Reservation Failed",
                 JOptionPane.ERROR_MESSAGE);
+            // Optionally, refresh seat plan here or go back
+            loadBookedSeats(); // Refresh to show newly booked seats by others
         }
     }
     

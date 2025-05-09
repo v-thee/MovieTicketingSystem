@@ -1,175 +1,191 @@
 package movie.ticketing.system;
 
 import javax.swing.*;
-import javax.swing.border.*;
-import javax.swing.table.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
 import java.awt.*;
-import java.awt.event.*;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.sql.*;
-import java.util.Vector;
+import java.text.SimpleDateFormat;
 
 public class Transactions extends JFrame {
-    // Constants for the color scheme
-    private static final Color BACKGROUND_COLOR = new Color(20, 20, 20);
-    private static final Color TEXT_COLOR = new Color(255, 255, 255);
+    // Color scheme
+    private static final Color BACKGROUND_COLOR = new Color(18, 18, 18);
     private static final Color ACCENT_COLOR = new Color(212, 175, 55); // Gold
-    private static final Color SECONDARY_BG = new Color(30, 30, 30);
-    private static final Color HIGHLIGHT_COLOR = new Color(50, 50, 50);
+    private static final Color TEXT_COLOR = new Color(255, 255, 255);
+    private static final Color SECONDARY_COLOR = new Color(40, 40, 40);
+    private static final Color HOVER_COLOR = new Color(60, 60, 60);
     
-    // Custom Font
-    private static final Font MAIN_FONT = new Font("Montserrat", Font.PLAIN, 14);
-    private static final Font HEADER_FONT = new Font("Montserrat", Font.BOLD, 18);
-    private static final Font TITLE_FONT = new Font("Montserrat", Font.BOLD, 24);
+    // Font definitions
+    private static final Font TITLE_FONT = new Font("Montserrat", Font.BOLD, 20);
+    private static final Font HEADER_FONT = new Font("Montserrat", Font.BOLD, 14);
+    private static final Font REGULAR_FONT = new Font("Montserrat", Font.PLAIN, 12);
     
-    JTable table;
-    DefaultTableModel model;
-    JPanel mainPanel, headerPanel, footerPanel;
-    JButton saveButton, backButton, refreshButton;
-    JLabel titleLabel;
-
+    // JTable and TableModel
+    private JTable table;
+    private DefaultTableModel model;
+    
+    // UI Components
+    private JLabel titleLabel;
+    private JPanel headerPanel;
+    private JPanel tablePanel;
+    private JPanel footerPanel;
+    private JButton refreshButton;
+    private JButton saveButton;
+    private JButton backButton;
+    
+    // Status options for combobox
+    private String[] statuses = { "Paid", "Pending", "Cancelled", "Refunded", "Expired" };
+    
+    // Database credentials
     static final String DB_URL = "jdbc:mysql://localhost:3306/movieticketingsystem";
     static final String DB_USER = "root";
-    static final String DB_PASS = ""; // Replace with your DB password
-
-    String[] statuses = { "Paid", "Pending", "Cancelled", "Refunded", "Expired" };
+    static final String DB_PASS = ""; // Replace with your password
 
     public Transactions() {
-        setTitle("Uptown Tempur Cinema - Transaction History");
-        setSize(1370, 735);
+        // Setup frame
+        setTitle("Uptown Tempur Cinema");
+        setSize(1200, 700);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLayout(new BorderLayout());
-        getContentPane().setBackground(BACKGROUND_COLOR);
         
-        // Apply dark theme to JFrame
+        // Apply dark look and feel
         try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            UIManager.put("Table.background", SECONDARY_BG);
+            UIManager.setLookAndFeel("javax.swing.plaf.nimbus.NimbusLookAndFeel");
+            UIManager.put("nimbusBase", BACKGROUND_COLOR);
+            UIManager.put("control", BACKGROUND_COLOR);
+            UIManager.put("text", TEXT_COLOR);
+            UIManager.put("Table.background", BACKGROUND_COLOR);
             UIManager.put("Table.foreground", TEXT_COLOR);
-            UIManager.put("Table.selectionBackground", ACCENT_COLOR);
-            UIManager.put("Table.selectionForeground", Color.BLACK);
-            UIManager.put("Table.gridColor", HIGHLIGHT_COLOR);
-            UIManager.put("TableHeader.background", BACKGROUND_COLOR);
+            UIManager.put("TableHeader.background", SECONDARY_COLOR);
             UIManager.put("TableHeader.foreground", ACCENT_COLOR);
-            UIManager.put("ComboBox.background", SECONDARY_BG);
-            UIManager.put("ComboBox.foreground", TEXT_COLOR);
-            UIManager.put("ComboBox.selectionBackground", ACCENT_COLOR);
-            UIManager.put("ComboBox.selectionForeground", Color.BLACK);
-            UIManager.put("Button.background", SECONDARY_BG);
-            UIManager.put("Button.foreground", TEXT_COLOR);
-            UIManager.put("Panel.background", BACKGROUND_COLOR);
-            UIManager.put("ScrollPane.background", BACKGROUND_COLOR);
-            UIManager.put("ScrollPane.border", BorderFactory.createEmptyBorder());
         } catch (Exception e) {
             e.printStackTrace();
         }
         
-        // Create main components
-        setupHeaderPanel();
-        setupTablePanel();
-        setupFooterPanel();
+        initializeComponents();
+        loadTransactionData();
         
-        loadTransactions();
+        // Add window listener for custom close behavior
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                int option = JOptionPane.showConfirmDialog(
+                    Transactions.this,
+                    "Do you want to return to the main menu?",
+                    "Confirmation",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE
+                );
+                
+                if (option == JOptionPane.YES_OPTION) {
+                    dispose();
+                    // Here you would typically launch your main menu
+                    // MainMenu mainMenu = new MainMenu();
+                    // mainMenu.setVisible(true);
+                }
+            }
+        });
+        
         setVisible(true);
     }
     
-    private void setupHeaderPanel() {
+    private void initializeComponents() {
+        // Header Panel with Title
         headerPanel = new JPanel(new BorderLayout());
         headerPanel.setBackground(BACKGROUND_COLOR);
-        headerPanel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+        headerPanel.setBorder(new EmptyBorder(20, 30, 20, 30));
         
         titleLabel = new JLabel("TRANSACTION HISTORY");
         titleLabel.setFont(TITLE_FONT);
         titleLabel.setForeground(ACCENT_COLOR);
+        titleLabel.setHorizontalAlignment(SwingConstants.CENTER);
         
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        buttonPanel.setBackground(BACKGROUND_COLOR);
+        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        searchPanel.setBackground(BACKGROUND_COLOR);
         
-        refreshButton = createStyledButton("Refresh");
-        //refreshButton.setIcon(new ImageIcon(getClass().getResource("/icons/refresh.png"))); // Add your own icon
-        refreshButton.addActionListener(e -> refreshData());
+        JTextField searchField = new JTextField(15);
+        searchField.setFont(REGULAR_FONT);
+        searchField.setBackground(SECONDARY_COLOR);
+        searchField.setForeground(TEXT_COLOR);
+        searchField.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR, 1),
+            BorderFactory.createEmptyBorder(5, 10, 5, 10)
+        ));
         
-        backButton = createStyledButton("Back");
-        //backButton.setIcon(new ImageIcon(getClass().getResource("/icons/back.png"))); // Add your own icon
-        backButton.addActionListener(e -> goBack());
+        JButton searchButton = createStyledButton("Search");
         
-        buttonPanel.add(refreshButton);
-        buttonPanel.add(backButton);
+        searchPanel.add(searchField);
+        searchPanel.add(searchButton);
         
-        headerPanel.add(titleLabel, BorderLayout.WEST);
-        headerPanel.add(buttonPanel, BorderLayout.EAST);
+        headerPanel.add(titleLabel, BorderLayout.CENTER);
+        headerPanel.add(searchPanel, BorderLayout.EAST);
         
-        add(headerPanel, BorderLayout.NORTH);
-    }
-    
-    private void setupTablePanel() {
+        // Table Panel
+        tablePanel = new JPanel(new BorderLayout());
+        tablePanel.setBackground(BACKGROUND_COLOR);
+        tablePanel.setBorder(new EmptyBorder(0, 30, 20, 30));
+        
+        // Column names matching the payment_status table
         String[] columns = {
-            "Payment ID", "Booking ID", "Amount", "Method",
-            "Status", "Date", "Transaction ID", "Reference Number"
+            "Payment ID", "Booking ID", "Amount", "Method", 
+            "Status", "Date", "Transaction ID", "Reference"
         };
-
+        
+        // Initialize the table model
         model = new DefaultTableModel(columns, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
-                // Allow only the 'Status' column to be editable
+                // Only allow Status column (index 4) to be editable
                 return column == 4;
             }
         };
-
+        
         table = new JTable(model);
-        table.setRowHeight(40);
-        table.setFont(MAIN_FONT);
-        table.setShowGrid(true);
-        table.setGridColor(HIGHLIGHT_COLOR);
-        table.setFillsViewportHeight(true);
-        table.setBackground(SECONDARY_BG);
+        table.setFont(REGULAR_FONT);
+        table.setBackground(BACKGROUND_COLOR);
         table.setForeground(TEXT_COLOR);
-        table.setSelectionBackground(new Color(ACCENT_COLOR.getRed(), ACCENT_COLOR.getGreen(), ACCENT_COLOR.getBlue(), 100));
-        table.setSelectionForeground(TEXT_COLOR);
-        table.setBorder(BorderFactory.createEmptyBorder());
+        table.setSelectionBackground(ACCENT_COLOR);
+        table.setSelectionForeground(Color.BLACK);
+        table.setRowHeight(35);
+        table.setIntercellSpacing(new Dimension(10, 5));
+        table.setShowGrid(false);
+        table.setFillsViewportHeight(true);
         
         // Style the table header
         JTableHeader header = table.getTableHeader();
-        header.setBackground(BACKGROUND_COLOR);
-        header.setForeground(ACCENT_COLOR);
         header.setFont(HEADER_FONT);
+        header.setBackground(SECONDARY_COLOR);
+        header.setForeground(ACCENT_COLOR);
         header.setBorder(BorderFactory.createMatteBorder(0, 0, 2, 0, ACCENT_COLOR));
+        header.setPreferredSize(new Dimension(header.getWidth(), 40));
         
-        // Create custom combo box for status
-        JComboBox<String> statusBox = new JComboBox<>(statuses);
-        statusBox.setBackground(SECONDARY_BG);
-        statusBox.setForeground(TEXT_COLOR);
-        statusBox.setFont(MAIN_FONT);
-        ((JLabel)statusBox.getRenderer()).setHorizontalAlignment(SwingConstants.CENTER);
+        // Create ComboBox for status column
+        JComboBox<String> statusComboBox = new JComboBox<>(statuses);
+        statusComboBox.setFont(REGULAR_FONT);
+        statusComboBox.setBackground(SECONDARY_COLOR);
+        statusComboBox.setForeground(TEXT_COLOR);
         
-        // Set custom renderer for status box
-        statusBox.setRenderer(new DefaultListCellRenderer() {
+        // Set the combo box as the editor for the status column
+        table.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(statusComboBox));
+        
+        // Custom renderer for styling cells
+        DefaultTableCellRenderer renderer = new DefaultTableCellRenderer() {
             @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, 
-                    int index, boolean isSelected, boolean cellHasFocus) {
-                Component c = super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                if (isSelected) {
-                    c.setBackground(ACCENT_COLOR);
-                    c.setForeground(Color.BLACK);
-                } else {
-                    c.setBackground(SECONDARY_BG);
-                    c.setForeground(TEXT_COLOR);
-                }
-                return c;
-            }
-        });
-        
-        // Apply editor to status column
-        table.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(statusBox));
-        
-        // Custom cell renderer for status column
-        table.getColumnModel().getColumn(4).setCellRenderer(new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable table, Object value, 
-                    boolean isSelected, boolean hasFocus, int row, int column) {
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
                 Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
                 
-                if (value != null) {
+                if (!isSelected) {
+                    c.setBackground(row % 2 == 0 ? BACKGROUND_COLOR : SECONDARY_COLOR);
+                    c.setForeground(TEXT_COLOR);
+                }
+                
+                // Style the Status column differently
+                if (column == 4 && value != null) {
                     switch (value.toString()) {
                         case "Paid":
                             c.setForeground(new Color(75, 181, 67)); // Green
@@ -191,175 +207,234 @@ public class Transactions extends JFrame {
                     }
                 }
                 
-                if (isSelected) {
-                    c.setBackground(new Color(ACCENT_COLOR.getRed(), ACCENT_COLOR.getGreen(), ACCENT_COLOR.getBlue(), 100));
-                } else {
-                    c.setBackground(row % 2 == 0 ? SECONDARY_BG : HIGHLIGHT_COLOR);
-                }
-                
-                ((JLabel)c).setHorizontalAlignment(SwingConstants.CENTER);
+                setBorder(new EmptyBorder(0, 10, 0, 10));
                 return c;
             }
-        });
+        };
         
-        // Center align all columns
-        DefaultTableCellRenderer centerRenderer = new DefaultTableCellRenderer();
-        centerRenderer.setHorizontalAlignment(JLabel.CENTER);
+        renderer.setHorizontalAlignment(SwingConstants.LEFT);
         
+        // Apply renderer to all columns
         for (int i = 0; i < table.getColumnCount(); i++) {
-            table.getColumnModel().getColumn(i).setCellRenderer(centerRenderer);
+            table.getColumnModel().getColumn(i).setCellRenderer(renderer);
         }
         
-        // Adjust column widths
-        table.getColumnModel().getColumn(0).setPreferredWidth(80); // Payment ID
-        table.getColumnModel().getColumn(1).setPreferredWidth(80); // Booking ID
-        table.getColumnModel().getColumn(2).setPreferredWidth(100); // Amount
-        table.getColumnModel().getColumn(3).setPreferredWidth(120); // Method
-        table.getColumnModel().getColumn(4).setPreferredWidth(100); // Status
-        table.getColumnModel().getColumn(5).setPreferredWidth(150); // Date
-        table.getColumnModel().getColumn(6).setPreferredWidth(150); // Transaction ID
-        table.getColumnModel().getColumn(7).setPreferredWidth(150); // Reference Number
-
-        // Create a custom scroll pane with styled scrollbars
+        // Create a custom scroll pane
         JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createEmptyBorder());
+        scrollPane.setBackground(BACKGROUND_COLOR);
         scrollPane.getViewport().setBackground(BACKGROUND_COLOR);
+        scrollPane.setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 1));
         
-        // Apply a border to the scroll pane
-        scrollPane.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createEmptyBorder(0, 20, 0, 20),
-            BorderFactory.createLineBorder(ACCENT_COLOR, 1)
-        ));
+        tablePanel.add(scrollPane, BorderLayout.CENTER);
         
-        add(scrollPane, BorderLayout.CENTER);
-    }
-    
-    private void setupFooterPanel() {
+        // Footer Panel with buttons
         footerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         footerPanel.setBackground(BACKGROUND_COLOR);
-        footerPanel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
+        footerPanel.setBorder(new EmptyBorder(0, 30, 20, 30));
         
         saveButton = createStyledButton("Save Changes");
-        //saveButton.setIcon(new ImageIcon(getClass().getResource("/icons/save.png"))); // Add your own icon
         saveButton.addActionListener(e -> saveChanges());
         
+        refreshButton = createStyledButton("Refresh");
+        refreshButton.addActionListener(e -> loadTransactionData());
+        
+        backButton = createStyledButton("Back");
+        backButton.addActionListener(e -> {
+            dispose();
+            // Here you would typically launch your main menu
+            // MainMenu mainMenu = new MainMenu();
+            // mainMenu.setVisible(true);
+        });
+        
         footerPanel.add(saveButton);
+        footerPanel.add(refreshButton);
+        footerPanel.add(backButton);
+        
+        // Add all panels to frame
+        add(headerPanel, BorderLayout.NORTH);
+        add(tablePanel, BorderLayout.CENTER);
         add(footerPanel, BorderLayout.SOUTH);
     }
     
     private JButton createStyledButton(String text) {
         JButton button = new JButton(text);
-        button.setFont(MAIN_FONT);
-        button.setForeground(Color.BLACK);
-        button.setBackground(ACCENT_COLOR);
+        button.setFont(HEADER_FONT);
+        button.setBackground(SECONDARY_COLOR);
+        button.setForeground(ACCENT_COLOR);
         button.setFocusPainted(false);
-        button.setBorderPainted(false);
-        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        button.setPreferredSize(new Dimension(150, 40));
+        button.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(ACCENT_COLOR, 1),
+            BorderFactory.createEmptyBorder(8, 15, 8, 15)
+        ));
         
         // Add hover effect
-        button.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                button.setBackground(new Color(232, 195, 75)); // Lighter gold
+        button.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseEntered(java.awt.event.MouseEvent evt) {
+                button.setBackground(HOVER_COLOR);
             }
             
-            @Override
-            public void mouseExited(MouseEvent e) {
-                button.setBackground(ACCENT_COLOR);
-            }
-            
-            @Override
-            public void mousePressed(MouseEvent e) {
-                button.setBackground(new Color(182, 145, 25)); // Darker gold
-            }
-            
-            @Override
-            public void mouseReleased(MouseEvent e) {
-                button.setBackground(new Color(232, 195, 75)); // Lighter gold
+            public void mouseExited(java.awt.event.MouseEvent evt) {
+                button.setBackground(SECONDARY_COLOR);
             }
         });
         
         return button;
     }
-
-    private void loadTransactions() {
+    
+    private void loadTransactionData() {
+        // Clear existing data
+        model.setRowCount(0);
+        
         try {
-            Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
-            String query = "SELECT * FROM payment_status";
+            Connection conn = DriverManager.getConnection(DB_URL, DB_USER, DB_PASS);
+            String query = "SELECT * FROM payment_status ORDER BY payment_date DESC";
             PreparedStatement stmt = conn.prepareStatement(query);
             ResultSet rs = stmt.executeQuery();
-
-            // Clear existing data
-            model.setRowCount(0);
             
+            SimpleDateFormat dateFormat = new SimpleDateFormat("dd MMM yyyy HH:mm");
             boolean hasData = false;
+            
             while (rs.next()) {
                 hasData = true;
-                model.addRow(new Object[]{
+                
+                // Format date nicely
+                String formattedDate = "";
+                if (rs.getTimestamp("payment_date") != null) {
+                    formattedDate = dateFormat.format(rs.getTimestamp("payment_date"));
+                }
+                
+                // Format amount with currency symbol
+                String amount = "RM " + rs.getBigDecimal("payment_amount");
+                
+                Object[] row = {
                     rs.getInt("payment_id"),
                     rs.getInt("booking_id"),
-                    rs.getBigDecimal("payment_amount"),
+                    amount,
                     rs.getString("payment_method"),
                     rs.getString("payment_status"),
-                    rs.getTimestamp("payment_date"),
+                    formattedDate,
                     rs.getString("transaction_id"),
                     rs.getString("payment_reference_number")
-                });
+                };
+                model.addRow(row);
             }
-
+            
             if (!hasData) {
-                String[] emptyMessage = {"No Available Transactions", "", "", "", "", "", "", ""};
-                model.addRow(emptyMessage);
-                table.setEnabled(false); // disable interaction if no data
+                model.addRow(new Object[] {
+                    "No Available Transactions", "", "", "", "", "", "", ""
+                });
+                // Disable table if no data
+                table.setEnabled(false);
             } else {
                 table.setEnabled(true);
             }
-
+            
             rs.close();
             stmt.close();
             conn.close();
+            
         } catch (SQLException e) {
-            showErrorDialog("Error loading transactions", e.getMessage());
+            showErrorDialog("Database Error", "Error loading transaction data", e.getMessage());
         }
     }
-
+    
     private void saveChanges() {
-        try {
-            Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
-            String updateQuery = "UPDATE payment_status SET payment_status = ? WHERE payment_id = ?";
-            PreparedStatement stmt = conn.prepareStatement(updateQuery);
+        System.out.println("Transactions.saveChanges: Attempting to save changes.");
+        // Stop cell editing to ensure the latest value from ComboBox is committed to the model
+        if (table.isEditing()) {
+            table.getCellEditor().stopCellEditing();
+        }
 
-            for (int i = 0; i < model.getRowCount(); i++) {
-                Object paymentId = model.getValueAt(i, 0);
-                Object status = model.getValueAt(i, 4);
+        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "")) {
+            conn.setAutoCommit(false); // Start transaction for atomicity
 
-                if (paymentId instanceof Integer || isNumeric(paymentId.toString())) {
-                    stmt.setString(1, status.toString());
-                    stmt.setInt(2, Integer.parseInt(paymentId.toString()));
-                    stmt.executeUpdate();
+            String updatePaymentQuery = "UPDATE payment_status SET payment_status = ? WHERE payment_id = ?";
+            // Query to get the booking_id associated with the payment_id IF it's not directly in the row
+            // String getBookingIdQuery = "SELECT booking_id FROM payment_status WHERE payment_id = ?"; (If needed)
+            String updateBookingQuery = "UPDATE bookings SET booking_status = ? WHERE booking_id = ?";
+
+            boolean changesMade = false;
+
+            try (PreparedStatement paymentStmt = conn.prepareStatement(updatePaymentQuery);
+                 PreparedStatement bookingStmt = conn.prepareStatement(updateBookingQuery)) {
+
+                for (int i = 0; i < model.getRowCount(); i++) {
+                    Object paymentIdObj = model.getValueAt(i, 0); // payment_id is at index 0
+                    Object bookingIdObj = model.getValueAt(i, 1); // booking_id is at index 1
+                    Object newPaymentStatusObj = model.getValueAt(i, 4); // payment_status is at index 4
+
+                    // Basic validation for table data
+                    if (!(paymentIdObj instanceof Integer) || !(bookingIdObj instanceof Integer) || newPaymentStatusObj == null) {
+                        System.out.println("Transactions.saveChanges: Skipping row " + i + " due to invalid data type or null status.");
+                        continue;
+                    }
+
+                    int paymentId = (Integer) paymentIdObj;
+                    int bookingId = (Integer) bookingIdObj; // Directly from the table model now
+                    String newPaymentStatus = newPaymentStatusObj.toString();
+
+                    System.out.println("Transactions.saveChanges: Processing PaymentID: " + paymentId + ", BookingID: " + bookingId + ", New PaymentStatus: " + newPaymentStatus);
+
+                    // 1. Update payment_status table
+                    paymentStmt.setString(1, newPaymentStatus);
+                    paymentStmt.setInt(2, paymentId);
+                    paymentStmt.addBatch();
+                    changesMade = true; // Assume a change is batched
+
+                    // 2. Determine corresponding booking_status and update bookings table
+                    String newBookingStatus;
+                    if ("Paid".equalsIgnoreCase(newPaymentStatus)) {
+                        newBookingStatus = "Confirmed"; // Or "Paid" if your bookings.booking_status enum has it
+                    } else if ("Cancelled".equalsIgnoreCase(newPaymentStatus) ||
+                               "Failed".equalsIgnoreCase(newPaymentStatus) ||
+                               "Expired".equalsIgnoreCase(newPaymentStatus) ||
+                               "Refunded".equalsIgnoreCase(newPaymentStatus)) {
+                        newBookingStatus = "Cancelled";
+                    } else { // e.g., "Pending"
+                        newBookingStatus = "Pending";
+                    }
+
+                    if (bookingId > 0) { // Ensure we have a valid booking_id to update
+                        System.out.println("Transactions.saveChanges: Updating booking_id " + bookingId + " to status '" + newBookingStatus + "'");
+                        bookingStmt.setString(1, newBookingStatus);
+                        bookingStmt.setInt(2, bookingId);
+                        bookingStmt.addBatch();
+                    } else {
+                         System.out.println("Transactions.saveChanges: Invalid booking_id ("+bookingId+") for payment_id " + paymentId +". Skipping booking status update.");
+                    }
                 }
+
+                System.out.println("Transactions.saveChanges: Executing batches...");
+                int[] paymentResults = paymentStmt.executeBatch();
+                int[] bookingResults = bookingStmt.executeBatch();
+                conn.commit();
+                System.out.println("Transactions.saveChanges: Batches executed and committed.");
+
+                showSuccessDialog("Success", "Changes saved successfully!");
+
+            } catch (SQLException ex) {
+                conn.rollback(); // Rollback on any SQL error during batching or commit
+                System.err.println("Transactions.saveChanges: SQL Error during batch update or commit.");
+                ex.printStackTrace();
+                showErrorDialog("Error Saving Changes", "Database error during update.", ex.getMessage());
+                changesMade = false; // Indicate failure
+            } finally {
+                conn.setAutoCommit(true); // Reset auto-commit state
             }
 
-            stmt.close();
-            conn.close();
-            showSuccessDialog("Success", "Changes saved successfully!");
+            if (changesMade) {
+                 loadTransactionData(); // Refresh table to show results
+            } else {
+                showInfoDialog("Information", "No changes were applied or an error occurred.");
+            }
+
         } catch (SQLException e) {
-            showErrorDialog("Error saving changes", e.getMessage());
+            System.err.println("Transactions.saveChanges: Database connection error.");
+            e.printStackTrace();
+            showErrorDialog("Database Connection Error", "Could not connect to database.", e.getMessage());
         }
     }
     
-    private void refreshData() {
-        loadTransactions();
-    }
-    
-    private void goBack() {
-        // Navigate back to previous screen - implement as needed
-        // You might want to call another form or return to the main menu
-        this.dispose();
-        // Add code to navigate to previous screen
-    }
-
     private boolean isNumeric(String s) {
         try {
             Integer.parseInt(s);
@@ -370,7 +445,7 @@ public class Transactions extends JFrame {
     }
     
     private void showSuccessDialog(String title, String message) {
-        JDialog dialog = createCustomDialog(title, message, true);
+        JDialog dialog = createCustomDialog(title, message, 1);
         dialog.setVisible(true);
         
         // Auto-close after 2 seconds
@@ -379,59 +454,99 @@ public class Transactions extends JFrame {
         timer.start();
     }
     
-    private void showErrorDialog(String title, String message) {
-        JDialog dialog = createCustomDialog(title, message, false);
+    private void showErrorDialog(String title, String header, String message) {
+        JDialog errorDialog = new JDialog(this, title, true);
+        errorDialog.setSize(400, 200);
+        errorDialog.setLocationRelativeTo(this);
+        errorDialog.setLayout(new BorderLayout());
+        errorDialog.getContentPane().setBackground(BACKGROUND_COLOR);
+        
+        JLabel errorLabel = new JLabel(header);
+        errorLabel.setFont(HEADER_FONT);
+        errorLabel.setForeground(new Color(244, 67, 54)); // Red
+        errorLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        errorLabel.setBorder(new EmptyBorder(20, 20, 10, 20));
+        
+        JTextArea errorDetails = new JTextArea(message);
+        errorDetails.setFont(REGULAR_FONT);
+        errorDetails.setForeground(TEXT_COLOR);
+        errorDetails.setBackground(SECONDARY_COLOR);
+        errorDetails.setEditable(false);
+        errorDetails.setLineWrap(true);
+        errorDetails.setWrapStyleWord(true);
+        errorDetails.setBorder(new EmptyBorder(10, 20, 10, 20));
+        
+        JButton okButton = createStyledButton("OK");
+        okButton.addActionListener(event -> errorDialog.dispose());
+        
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        buttonPanel.setBackground(BACKGROUND_COLOR);
+        buttonPanel.setBorder(new EmptyBorder(10, 0, 20, 0));
+        buttonPanel.add(okButton);
+        
+        errorDialog.add(errorLabel, BorderLayout.NORTH);
+        errorDialog.add(new JScrollPane(errorDetails), BorderLayout.CENTER);
+        errorDialog.add(buttonPanel, BorderLayout.SOUTH);
+        
+        errorDialog.setVisible(true);
+    }
+    
+    private void showInfoDialog(String title, String message) {
+        JDialog dialog = createCustomDialog(title, message, 0);
         dialog.setVisible(true);
     }
     
-    private JDialog createCustomDialog(String title, String message, boolean isSuccess) {
+    private JDialog createCustomDialog(String title, String message, int dialogType) {
+        // dialogType: 0 = info, 1 = success, 2 = error
         JDialog dialog = new JDialog(this, title, true);
         dialog.setSize(400, 200);
         dialog.setLocationRelativeTo(this);
         dialog.setLayout(new BorderLayout());
         dialog.getContentPane().setBackground(BACKGROUND_COLOR);
-        dialog.setUndecorated(true); // Remove window decorations
         
-        // Create a border with gold accent
-        dialog.getRootPane().setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(ACCENT_COLOR, 2),
-            BorderFactory.createEmptyBorder(20, 20, 20, 20)
-        ));
-        
-        // Add icon based on success/error
-        JLabel iconLabel = new JLabel();
-        iconLabel.setHorizontalAlignment(JLabel.CENTER);
-        iconLabel.setIcon(new ImageIcon(getClass().getResource(
-            isSuccess ? "/icons/success.png" : "/icons/error.png"
-        )));
-        
-        // Create message
         JLabel messageLabel = new JLabel(message);
-        messageLabel.setForeground(isSuccess ? new Color(75, 181, 67) : new Color(204, 51, 51));
         messageLabel.setFont(HEADER_FONT);
-        messageLabel.setHorizontalAlignment(JLabel.CENTER);
         
-        // Create OK button
+        switch (dialogType) {
+            case 0: // Info
+                messageLabel.setForeground(TEXT_COLOR);
+                break;
+            case 1: // Success
+                messageLabel.setForeground(new Color(75, 181, 67)); // Green
+                break;
+            case 2: // Error
+                messageLabel.setForeground(new Color(204, 51, 51)); // Red
+                break;
+        }
+        
+        messageLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        messageLabel.setBorder(new EmptyBorder(20, 20, 20, 20));
+        
         JButton okButton = createStyledButton("OK");
-        okButton.setPreferredSize(new Dimension(100, 40));
         okButton.addActionListener(e -> dialog.dispose());
         
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.CENTER));
         buttonPanel.setBackground(BACKGROUND_COLOR);
+        buttonPanel.setBorder(new EmptyBorder(0, 0, 20, 0));
         buttonPanel.add(okButton);
         
-        // Add components to dialog
-        dialog.add(iconLabel, BorderLayout.NORTH);
         dialog.add(messageLabel, BorderLayout.CENTER);
         dialog.add(buttonPanel, BorderLayout.SOUTH);
+        
+        dialog.getRootPane().setBorder(BorderFactory.createLineBorder(ACCENT_COLOR, 2));
         
         return dialog;
     }
 
     public static void main(String[] args) {
-        // Set system look and feel
+        // Use system look and feel before creating the frame
         try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
+                if ("Nimbus".equals(info.getName())) {
+                    UIManager.setLookAndFeel(info.getClassName());
+                    break;
+                }
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }

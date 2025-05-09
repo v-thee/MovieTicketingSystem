@@ -5,8 +5,20 @@ import java.awt.*;
 import java.awt.event.*;
 import javax.swing.border.*;
 import java.awt.geom.RoundRectangle2D;
+import java.sql.Connection;     // <--- ADD
+import java.sql.DriverManager;  // <--- ADD
+import java.sql.PreparedStatement; // <--- ADD
+import java.sql.ResultSet;       // <--- ADD
+import java.sql.SQLException;    // <--- ADD
+import java.time.LocalDate;      // <--- ADD for date operations
+import java.time.format.DateTimeFormatter; // <--- ADD
+import java.text.DecimalFormat; // <--- ADD for currency formatting
 
 public class Admin extends JFrame implements ActionListener {
+    private static final String DB_URL = "jdbc:mysql://localhost:3306/movieticketingsystem"; // <--- ADD
+    private static final String DB_USER = "root";                                       // <--- ADD
+    private static final String DB_PASSWORD = ""; 
+    
     // Refined color scheme for luxury
     private final Color BLACK = new Color(10, 10, 10);
     private final Color DARKER_BLACK = new Color(5, 5, 5);
@@ -20,13 +32,17 @@ public class Admin extends JFrame implements ActionListener {
     
     // Components
     private JPanel sidePanel, mainPanel, headerPanel, contentPanel;
-    private JButton nowShowing, viewCinema, manageMovies, viewPayments, transactions, dataAnalytics, logOut;
+    private JButton nowShowing, viewCinema, manageMovies, viewPayments, transactions, manageCinema, dataAnalytics, logOut;
     private JLabel welcomeLabel, dateLabel, logoLabel, headerTitle;
     private JFrame previousFrame;
     private Timer dateTimer;
     private String currentSection = "Dashboard";
     private int userId;          // To store the current user's ID
     private int selectedMovieId;
+    private JLabel activeMoviesValueLabel;
+    private JLabel todaysBookingsValueLabel;
+    private JLabel revenueTodayValueLabel;
+    private JLabel totalSeatsValueLabel;
 
     public Admin() {
         setTitle("UPTOWN CINEMA");
@@ -274,7 +290,7 @@ public class Admin extends JFrame implements ActionListener {
         sidePanel.add(operationsLabel);
         
         viewPayments = createSideButton("View Payments", "/movie/ticketing/system/icons/payment.png");
-        transactions = createSideButton("Transactions", "/movie/ticketing/system/icons/transaction.png");
+        transactions = createSideButton("Transactions", "/movie/ticketing/system/icons/transactions.png");
         dataAnalytics = createSideButton("Data Analytics", "/movie/ticketing/system/icons/chart.png");
         
         sidePanel.add(Box.createVerticalGlue()); // Push logout to bottom
@@ -376,50 +392,62 @@ public class Admin extends JFrame implements ActionListener {
         JPanel dashboardPanel = new JPanel();
         dashboardPanel.setLayout(new BorderLayout(0, 20));
         dashboardPanel.setBackground(BLACK);
-        
-        // Welcome message
+
+        // Welcome message (as before)
         JPanel welcomePanel = new JPanel(new BorderLayout());
         welcomePanel.setBackground(BLACK);
         welcomePanel.setBorder(BorderFactory.createEmptyBorder(0, 0, 20, 0));
-        
         JLabel greetingLabel = new JLabel("Dashboard Overview");
         greetingLabel.setFont(new Font("Montserrat", Font.BOLD, 24));
         greetingLabel.setForeground(WHITE);
-        
         JLabel subtitleLabel = new JLabel("Welcome to your cinema management console");
         subtitleLabel.setFont(new Font("Montserrat", Font.PLAIN, 14));
         subtitleLabel.setForeground(LIGHT_GRAY);
-        
         JPanel textPanel = new JPanel();
         textPanel.setLayout(new BoxLayout(textPanel, BoxLayout.Y_AXIS));
         textPanel.setBackground(BLACK);
         textPanel.add(greetingLabel);
         textPanel.add(Box.createRigidArea(new Dimension(0, 8)));
         textPanel.add(subtitleLabel);
-        
         welcomePanel.add(textPanel, BorderLayout.CENTER);
         dashboardPanel.add(welcomePanel, BorderLayout.NORTH);
-        
+
         // Stats panels
-        JPanel statsGridPanel = new JPanel(new GridLayout(2, 3, 20, 20));
+        JPanel statsGridPanel = new JPanel(new GridLayout(1, 4, 20, 20)); // Changed to 1 row, 4 columns for now
         statsGridPanel.setBackground(BLACK);
-        
-        // Define the stats
-        String[][] statInfo = {
-            {"Active Movies", "12", "/movie/ticketing/system/icons/film.png"},
-            {"Today's Bookings", "68", "/movie/ticketing/system/icons/ticket.png"},
-            {"Revenue Today", "$4,325", "/movie/ticketing/system/icons/money.png"},
-            {"Total Seats", "540", "/movie/ticketing/system/icons/seat.png"},
-            {"Popular Film", "Inception", "/movie/ticketing/system/icons/star.png"},
-            {"Monthly Revenue", "$86,420", "/movie/ticketing/system/icons/chart.png"}
-        };
-        
-        for (String[] stat : statInfo) {
-            statsGridPanel.add(createStatCard(stat[0], stat[1], stat[2]));
-        }
-        
+
+        // Fetch data
+        int activeMovies = getActiveMovieCount();
+        int totalSeats = getTotalSeatsCount();
+        int todaysBookings = getTodaysPaidBookingsCount();
+        double todaysRevenue = getTodaysRevenue();
+        DecimalFormat currencyFormat = new DecimalFormat("₱#,##0.00");
+
+
+        // Initialize the JLabels if you plan to update them dynamically later
+        // (For now, we are just setting text during creation)
+        activeMoviesValueLabel = new JLabel(String.valueOf(activeMovies));
+        totalSeatsValueLabel = new JLabel(String.valueOf(totalSeats));
+        todaysBookingsValueLabel = new JLabel(String.valueOf(todaysBookings));
+        revenueTodayValueLabel = new JLabel(currencyFormat.format(todaysRevenue));
+
+
+        // Define the stats using fetched data
+        statsGridPanel.add(createStatCard("Active Movies", activeMoviesValueLabel.getText(), "/movie/ticketing/system/icons/film.png"));
+        statsGridPanel.add(createStatCard("Total Seats", totalSeatsValueLabel.getText(), "/movie/ticketing/system/icons/seat.png"));
+        statsGridPanel.add(createStatCard("Today's Paid Bookings", todaysBookingsValueLabel.getText(), "/movie/ticketing/system/icons/ticket.png"));
+        statsGridPanel.add(createStatCard("Revenue Today", revenueTodayValueLabel.getText(), "/movie/ticketing/system/icons/money.png"));
+
+        // If you want to add more complex stats like "Popular Film" or "Monthly Revenue",
+        // you'd create more getter methods and add more cards.
+        // For "Popular Film", you might query:
+        //String query = "SELECT m.title, COUNT(b.booking_id) AS booking_count FROM movies m JOIN schedules s ON m.movie_id = s.movie_id JOIN bookings b ON s.schedule_id = b.schedule_id WHERE b.booking_status = 'Confirmed' OR b.booking_status = 'Paid' -- or just check payment_status GROUP BY m.movie_id, m.title ORDER BY booking_count DESC LIMIT 1";
+
         dashboardPanel.add(statsGridPanel, BorderLayout.CENTER);
+        contentPanel.removeAll(); // Clear previous content if any
         contentPanel.add(dashboardPanel, BorderLayout.CENTER);
+        contentPanel.revalidate();
+        contentPanel.repaint();
     }
     
     private JPanel createStatCard(String title, String value, String iconPath) {
@@ -527,7 +555,7 @@ public class Admin extends JFrame implements ActionListener {
             headerTitle.setText("Add Movies");
             new AddMovies();
         } else if (e.getSource() == viewCinema) {
-            headerTitle.setText("View Cinema");
+            headerTitle.setText("View Seat Plan");
             new SeatPlan();
         } else if (e.getSource() == manageMovies) {
             headerTitle.setText("Manage Movies");
@@ -547,6 +575,78 @@ public class Admin extends JFrame implements ActionListener {
             new LogIn();
         }
     }
+    
+        private Connection getConnection() throws SQLException {
+        return DriverManager.getConnection("jdbc:mysql://localhost:3306/movieticketingsystem", "root", "");
+    }
+
+    private int getActiveMovieCount() {
+        String query = "SELECT COUNT(*) FROM movies";
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(query);
+             ResultSet rs = stmt.executeQuery()) {
+            if (rs.next()) {
+                return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return 0; // Default on error
+    }
+
+    private int getTotalSeatsCount() {
+        String query = "SELECT COUNT(*) FROM seats";
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(query);
+             ResultSet rs = stmt.executeQuery()) {
+            if (rs.next()) {
+                return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return 0; // Default on error
+    }
+
+    private int getTodaysPaidBookingsCount() {
+        // Counts payments marked as "Paid" today.
+        // Assumes payment_date reflects when payment was confirmed.
+        String query = "SELECT COUNT(DISTINCT ps.booking_id) FROM payment_status ps " +
+                       "WHERE ps.payment_status = 'Paid' AND DATE(ps.payment_date) = CURDATE()";
+        // If you want to count based on bookings table directly for 'Confirmed' status:
+        // String query = "SELECT COUNT(*) FROM bookings WHERE booking_status = 'Confirmed' AND DATE(booking_timestamp_column) = CURDATE()";
+        // This would require a timestamp column in your 'bookings' table for when it was confirmed.
+        // For now, let's rely on payment_status.
+
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(query);
+             ResultSet rs = stmt.executeQuery()) {
+            if (rs.next()) {
+                return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return 0;
+    }
+
+    private double getTodaysRevenue() {
+        String query = "SELECT SUM(payment_amount) FROM payment_status " +
+                       "WHERE payment_status = 'Paid' AND DATE(payment_date) = CURDATE()";
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(query);
+             ResultSet rs = stmt.executeQuery()) {
+            if (rs.next()) {
+                return rs.getDouble(1);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return 0.0;
+    }
+
+    // You can add getMonthlyRevenue similar to getTodaysRevenue, adjusting the DATE condition
+    // e.g., WHERE MONTH(payment_date) = MONTH(CURDATE()) AND YEAR(payment_date) = YEAR(CURDATE())
 
     public static void main(String[] args) {
         try {
