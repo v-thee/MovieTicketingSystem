@@ -1,42 +1,36 @@
-// EmailService.java
 package movie.ticketing.system;
 
-import com.mysql.cj.Session;
-import com.mysql.cj.protocol.Message;
-import com.sun.jdi.connect.Transport;
-import java.net.Authenticator;
-import java.net.PasswordAuthentication;
-import java.util.ArrayList;
 import java.util.Properties;
 import java.util.List;
-import javax.mail.Authenticator; // Use jakarta.mail.Authenticator for Jakarta Mail
-import javax.mail.Message;    // Use jakarta.mail.Message
+import java.util.ArrayList; // For the main method test
+import java.io.UnsupportedEncodingException; // For InternetAddress constructor
+
+// JAVAX.MAIL imports
+import javax.mail.Authenticator;
+import javax.mail.Message;
 import javax.mail.MessagingException;
-import javax.mail.PasswordAuthentication; // Use jakarta.mail.PasswordAuthentication
-import javax.mail.Session;    // Use jakarta.mail.Session
-import javax.mail.Transport;  // Use jakarta.mail.Transport
-import javax.mail.internet.InternetAddress; // Use jakarta.mail.internet.InternetAddress
-import javax.mail.internet.MimeMessage;   // Use jakarta.mail.internet.MimeMessage
+import javax.mail.PasswordAuthentication;
+import javax.mail.Session;
+import javax.mail.Transport;
+import javax.mail.internet.InternetAddress;
+import javax.mail.internet.MimeMessage;
 
 public class EmailService {
 
-    // Configure these securely - DO NOT hardcode sensitive credentials directly in production code.
-    // Consider environment variables, a configuration file, or a secure vault.
-    private static final String SENDER_EMAIL = "uptowntempurcinema@gmail.com"; // Your sender email
-    private static final String SENDER_PASSWORD = "YOUR_GMAIL_APP_PASSWORD"; // Use App Password for Gmail
+    private static final String SENDER_EMAIL = "uptowntempurcinema@gmail.com";
+    private static final String SENDER_PASSWORD = "ekvsfraerlrxpbkv"; // IMPORTANT: Replace this
 
     private static final String SMTP_HOST = "smtp.gmail.com";
-    private static final String SMTP_PORT_TLS = "587"; // For TLS
-    // private static final String SMTP_PORT_SSL = "465"; // For SSL
+    private static final String SMTP_PORT_TLS = "587";
 
     public static boolean sendBookingConfirmationEmail(
             String customerEmail,
             String customerName,
             String bookingReference,
             String movieTitle,
-            String schedule, // e.g., "October 26, 2023 07:30 PM"
-            String cinemaLocation, // e.g., "Uptown Tempur Cinema – Mall of City Center"
-            String auditorium,     // e.g., "Cinema 1"
+            String schedule,
+            String cinemaLocation,
+            String auditorium,
             List<String> seatNames,
             int numberOfTickets,
             String paymentMethod,
@@ -46,36 +40,43 @@ public class EmailService {
 
         Properties props = new Properties();
         props.put("mail.smtp.auth", "true");
-        props.put("mail.smtp.starttls.enable", "true"); // For TLS
+        props.put("mail.smtp.starttls.enable", "true");
         props.put("mail.smtp.host", SMTP_HOST);
         props.put("mail.smtp.port", SMTP_PORT_TLS);
-        // If using SSL (port 465), you might need:
-        // props.put("mail.smtp.socketFactory.port", SMTP_PORT_SSL);
-        // props.put("mail.smtp.socketFactory.class", "javax.net.ssl.SSLSocketFactory");
+        // props.put("mail.smtp.ssl.trust", SMTP_HOST); // Sometimes needed for self-signed certs or specific environments
 
         Session session = Session.getInstance(props, new Authenticator() {
             @Override
             protected PasswordAuthentication getPasswordAuthentication() {
-                return new PasswordAuthentication(SENDER_EMAIL, SENDER_PASSWORD);
+                return new PasswordAuthentication("uptowntempurcinema@gmail.com", "ekvsfraerlrxpbkv");
             }
         });
+        // session.setDebug(true); // Enable debug output for troubleshooting connection
 
         try {
-            Message mimeMessage = new MimeMessage(session);
+            MimeMessage mimeMessage = new MimeMessage(session); // Use MimeMessage from javax.mail.internet
             mimeMessage.setFrom(new InternetAddress(SENDER_EMAIL, "Uptown Tempur Cinema"));
             mimeMessage.setRecipients(Message.RecipientType.TO, InternetAddress.parse(customerEmail));
 
+            String datePartForSubject = schedule;
+            if (schedule != null) {
+                String[] parts = schedule.split(" ");
+                if (parts.length >= 2) {
+                    datePartForSubject = parts[0] + " " + parts[1].replaceAll(",", ""); // e.g. "November 10"
+                }
+            }
+
             String emailSubject = String.format("🎬 Your Movie Ticket Confirmation – %s on %s",
-                    movieTitle, schedule.split(" ")[0] + " " + schedule.split(" ")[1]); // Just date part for subject
+                    movieTitle, datePartForSubject);
 
             mimeMessage.setSubject(emailSubject);
 
             String seatsString = String.join(", ", seatNames);
-            String ticketType = String.format("%d x Regular Admission", numberOfTickets); // Assuming regular admission
+            String ticketType = String.format("%d x Regular Admission", numberOfTickets);
 
-            // HTML content for a nicer email (Optional, but recommended)
             String htmlContent = String.format(
                 "<html><body style='font-family: Arial, sans-serif; line-height: 1.6; color: #333;'>" +
+                // ... (Your HTML content as before) ...
                 "<div style='max-width: 600px; margin: 20px auto; padding: 20px; border: 1px solid #ddd; border-radius: 5px;'>" +
                 "<h2 style='color: #d4af37; text-align: center;'>Uptown Tempur Cinema</h2>" +
                 "<p>Hi %s,</p>" +
@@ -105,8 +106,8 @@ public class EmailService {
                 "<p>Best regards,<br/>Uptown Tempur Cinema Team</p>" +
                 "<hr style='border: 0; border-top: 1px solid #eee;'>" +
                 "<p style='text-align: center; font-size: 0.9em; color: #777;'>" +
-                "📧 uptowntempurcinema@gmail.com | 📞 09(45) 074 232 3131<br>" + // Use your actual contact
-                "🌐 www.megaworld-lifestylemalls.com" + // Use your actual website
+                "📧 uptowntempurcinema@gmail.com | 📞 09(45) 074 232 3131<br>" +
+                "🌐 www.megaworld-lifestylemalls.com" +
                 "</p>" +
                 "</div>" +
                 "</body></html>",
@@ -115,8 +116,6 @@ public class EmailService {
             );
 
             mimeMessage.setContent(htmlContent, "text/html; charset=utf-8");
-            // For plain text:
-            // mimeMessage.setText(plainTextContent);
 
             Transport.send(mimeMessage);
             System.out.println("Email sent successfully to " + customerEmail);
@@ -124,23 +123,24 @@ public class EmailService {
 
         } catch (MessagingException e) {
             System.err.println("Error sending email to " + customerEmail + ": " + e.getMessage());
-            e.printStackTrace(); // Print full stack trace for debugging
+            e.printStackTrace();
             return false;
-        } catch (java.io.UnsupportedEncodingException e) {
-            System.err.println("Error setting sender name: " + e.getMessage());
+        } catch (UnsupportedEncodingException e) { // Catch specific exception for setFrom
+            System.err.println("Error setting sender name (UnsupportedEncodingException): " + e.getMessage());
             e.printStackTrace();
             return false;
         }
     }
 
-    // Example usage (you'd call this from Payment.java)
     public static void main(String[] args) {
         List<String> seats = new ArrayList<>();
         seats.add("A1");
         seats.add("A2");
 
+        // IMPORTANT: Replace with your actual Gmail App Password for SENDER_PASSWORD before running this main
+        // And replace "your_test_recipient_email@example.com"
         boolean sent = EmailService.sendBookingConfirmationEmail(
-                "your_test_recipient_email@example.com", // << REPLACE with a test recipient
+                "your_test_recipient_email@example.com",
                 "Test Customer",
                 "BK12345XYZ",
                 "Awesome Movie Title",
@@ -148,7 +148,7 @@ public class EmailService {
                 "Uptown Tempur Cinema – Mall of City Center",
                 "Cinema 3",
                 seats,
-                2, // number of tickets
+                2,
                 "GCash",
                 900.00);
 

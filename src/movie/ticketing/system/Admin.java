@@ -289,7 +289,7 @@ public class Admin extends JFrame implements ActionListener {
         operationsLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         sidePanel.add(operationsLabel);
         
-        viewPayments = createSideButton("View Payments", "/movie/ticketing/system/icons/payment.png");
+        //viewPayments = createSideButton("View Payments", "/movie/ticketing/system/icons/payment.png");
         transactions = createSideButton("Transactions", "/movie/ticketing/system/icons/transactions.png");
         dataAnalytics = createSideButton("Data Analytics", "/movie/ticketing/system/icons/chart.png");
         
@@ -560,9 +560,9 @@ public class Admin extends JFrame implements ActionListener {
         } else if (e.getSource() == manageMovies) {
             headerTitle.setText("Manage Movies");
             new MovieManagement();
-        } else if (e.getSource() == viewPayments) {
+        /*} else if (e.getSource() == viewPayments) {
             headerTitle.setText("View Payments");
-            new PaymentStatus();
+            new PaymentStatus();*/
         } else if (e.getSource() == transactions) {
             headerTitle.setText("Transactions");
             new Transactions();
